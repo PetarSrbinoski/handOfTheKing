@@ -1,0 +1,14 @@
+[project]
+name = "gesture-control"
+version = "0.1.0"
+description = "Control the Windows desktop with one hand and a laptop webcam"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["gesture_control", "tests"]
+strict = true

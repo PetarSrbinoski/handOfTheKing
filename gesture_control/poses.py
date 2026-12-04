@@ -1,0 +1,90 @@
+"""Pose geometry from landmarks. Thresholds are initial trials; tune at desk."""
+
+from __future__ import annotations
+
+import math
+
+from .model import Hand, Landmarks
+
+# MediaPipe hand landmark indices.
+WRIST = 0
+THUMB_TIP = 4
+INDEX_MCP, INDEX_PIP, INDEX_TIP = 5, 6, 8
+MIDDLE_MCP = 9
+RING_MCP, PINKY_MCP = 13, 17
+
+_FINGERS = {"index": (INDEX_TIP, INDEX_PIP), "middle": (12, 10), "ring": (16, 14), "pinky": (20, 18)}
+
+EXTENDED_RATIO = 1.15  # tip-vs-pip distance from wrist, beyond this = extended
+CURLLED_RATIO = 0.95  # below this = curled
+
+
+def _dist(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def hand_scale(lms: tuple[tuple[float, float, float], ...]) -> float:
+    return _dist(lms[WRIST], lms[MIDDLE_MCP])
+
+
+def finger_extended(lms: Landmarks, tip: int, pip: int) -> bool:
+    wrist = lms[WRIST]
+    return _dist(lms[tip], wrist) / max(_dist(lms[pip], wrist), 1e-9) > EXTENDED_RATIO
+
+
+def all_fingers_curled(lms: Landmarks) -> bool:
+    return all(not finger_extended(lms, t, p) for (t, p) in _FINGERS.values())
+
+
+def is_open_palm(lms: Landmarks) -> bool:
+    return all(finger_extended(lms, t, p) for (t, p) in _FINGERS.values())
+
+
+def is_fist(lms: Landmarks) -> bool:
+    return all_fingers_curled(lms)
+
+
+def is_pointing(lms: Landmarks) -> bool:
+    return finger_extended(lms, INDEX_TIP, INDEX_PIP) and all(
+        not finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name != "index"
+    )
+
+
+def is_scroll_pose(lms: Landmarks) -> bool:
+    return finger_extended(lms, INDEX_TIP, INDEX_PIP) and finger_extended(lms, 12, 10) and all(
+        not finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name in ("ring", "pinky")
+    )
+
+
+def palm_center(lms: Landmarks) -> tuple[float, float]:
+    xs = [lms[i][0] for i in (INDEX_MCP, MIDDLE_MCP, RING_MCP, PINKY_MCP)]
+    ys = [lms[i][1] for i in (INDEX_MCP, MIDDLE_MCP, RING_MCP, PINKY_MCP)]
+    return (sum(xs) / 4, sum(ys) / 4)
+
+
+def pinch_gap(lms: Landmarks) -> float:
+    """Thumb-tip to index-tip distance in hand scales (distance-normalized)."""
+    return _dist(lms[THUMB_TIP], lms[INDEX_TIP]) / max(hand_scale(lms), 1e-9)
+
+
+def classify(lms: Landmarks) -> str:
+    """Pose label for status/debug; precedence keeps ambiguous poses inert."""
+    if is_open_palm(lms):
+        return "open_palm"
+    if is_fist(lms):
+        return "fist"
+    if is_pointing(lms):
+        return "point"
+    if is_scroll_pose(lms):
+        return "scroll"
+    return "ambiguous"
+
+
+def hand_of(frame_hands: tuple[Hand, ...], controlling: str | None) -> Hand | None:
+    """Pick the hand to process: the Controlling Hand when armed, else any."""
+    if controlling is not None:
+        for h in frame_hands:
+            if h.handedness == controlling:
+                return h
+        return None
+    return frame_hands[0] if frame_hands else None
