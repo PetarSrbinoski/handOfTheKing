@@ -1,0 +1,38 @@
+# Windows gesture map
+
+**Status: Draft.** These are starting bindings for the one-hand Windows app, not fixed requirements. Use the ticket acceptance criteria to verify the Desktop Action and tune or change a binding after webcam trials. Numbers are stable so tickets and feedback can refer to them.
+
+## Everyday controls
+
+| # | Desktop Action | Hand Gesture |
+| --- | --- | --- |
+| 1 | Arm or disarm | Hold an open palm toward the webcam for about one second. Leave the pose before repeating it. |
+| 2 | Move cursor | Point with the index finger and move the hand. The cursor follows relative motion, not absolute hand position. |
+| 3 | Reposition hand | Make a relaxed fist to freeze the cursor. Point again to resume without a jump. |
+| 4 | Left-click or double-click | Tap thumb to index once for a click or twice quickly for a double-click. |
+| 5 | Drag, select, or resize | Hold the thumb–index pinch, move, and release. Grab a window edge with the same gesture to resize. |
+| 6 | Right-click | Tap thumb to middle finger once, with the index extended. |
+| 7 | Scroll | Hold the index and middle fingers together and move the hand up, down, left, or right. The pointer stays put. |
+| 8 | Zoom | Start with the thumb, index, and middle fingertips spread, with the ring finger and pinky curled. Spread all three fingertips farther apart to zoom in; bring them closer together to zoom out. The pointer stays put. |
+
+## Windows shortcuts
+
+| # | Desktop Action | Hand Gesture |
+| --- | --- | --- |
+| 9 | Task View or Show Desktop | Hold up four fingers, thumb tucked. Swipe up for Task View or down to show the desktop. |
+| 10 | Switch virtual desktops | Use the same four-finger pose and swipe left or right for the previous or next virtual desktop. |
+| 11 | Switch apps | Hold up three fingers (index, middle, and ring), thumb tucked. Swipe left or up for the previous app; swipe right or down for the next app. |
+| 12 | Minimize, maximize, restore, or snap | Make an L with thumb and index. Swipe down to minimize, up to maximize or restore, or left/right to snap to that side. |
+
+## Wispr Flow dictation
+
+| # | Desktop Action | Hand Gesture |
+| --- | --- | --- |
+| 13 | Push-to-talk with Wispr Flow | Focus a text field and hold a “call me” sign (thumb and pinky out, other fingers curled) for about half a second. Speak after Flow’s listening cue and keep holding the pose. Relax your hand to finish and insert without submitting. The app presses Caps Lock on recognition and releases it when the pose ends. |
+
+## Transition rules and first checks
+
+- A swipe commits to one action and ignores the return motion. A held pose does not repeat a discrete command.
+- Select scroll or zoom by the **starting pose**. Once the three-finger zoom is recognized, bringing the fingertips together must not trigger a click, drag, or scroll. The Windows three-finger swipe instead starts with the thumb tucked.
+- Apart from arming, input requires Armed control and the Controlling Hand. See the [spec](.scratch/windows-gesture-control/spec.md) for disarming, cancellation, and privacy behavior. Pausing the camera does not mute Wispr Flow.
+- First test whether the webcam reliably distinguishes **6 (right-click)**, **8 (zoom)**, and **13 (dictation)** from other poses. Repeat the checks at bed distance. Use the live debug view to compare detected pose, recognized gesture, and Desktop Action or suppression.
