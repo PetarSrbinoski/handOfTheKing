@@ -15,9 +15,9 @@ from .model import StatusReport
 class DebugView:
     def __init__(
         self,
-        on_pause: Callable[[], None],
-        on_resume: Callable[[], None],
-        on_close: Callable[[], None],
+        on_pause: Callable[[], object],
+        on_resume: Callable[[], object],
+        on_close: Callable[[], object],
     ) -> None:
         import tkinter as tk  # noqa: PLC0415 — lazy runtime dependency
         from tkinter import ttk  # noqa: PLC0415
@@ -94,7 +94,7 @@ class DebugView:
 
     def _to_photo(self, bgr: Any) -> Any | None:
         try:
-            from PIL import Image, ImageTk  # type: ignore[import-not-found]  # noqa: PLC0415
+            from PIL import Image, ImageTk  # noqa: PLC0415
         except ImportError:
             return None
         img = Image.fromarray(bgr[:, :, ::-1]).resize((640, 480))

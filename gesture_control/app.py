@@ -29,9 +29,9 @@ def main(camera_index: int = 0) -> int:
         on_camera_error()
 
     view = DebugView(
-        on_pause=lambda: session.pause(),
-        on_resume=lambda: session.resume(),
-        on_close=lambda: session.shutdown(),
+        on_pause=session.pause,
+        on_resume=session.resume,
+        on_close=session.shutdown,
     )
 
     def tick() -> None:
