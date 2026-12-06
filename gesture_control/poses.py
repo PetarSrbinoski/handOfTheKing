@@ -15,6 +15,7 @@ RING_MCP, PINKY_MCP = 13, 17
 
 _FINGERS = {"index": (INDEX_TIP, INDEX_PIP), "middle": (12, 10), "ring": (16, 14), "pinky": (20, 18)}
 
+PINCH_RATIO = 0.3
 EXTENDED_RATIO = 1.15  # tip-vs-pip distance from wrist, beyond this = extended
 CURLLED_RATIO = 0.95  # below this = curled
 
@@ -67,10 +68,16 @@ def pinch_gap(lms: Landmarks) -> float:
     return _dist(lms[THUMB_TIP], lms[INDEX_TIP]) / max(hand_scale(lms), 1e-9)
 
 
+def is_pinch(lms: Landmarks) -> bool:
+    return pinch_gap(lms) < PINCH_RATIO
+
+
 def classify(lms: Landmarks) -> str:
     """Pose label for status/debug; precedence keeps ambiguous poses inert."""
     if is_open_palm(lms):
         return "open_palm"
+    if is_pinch(lms):  # before fist: a pinch curls the index toward the thumb
+        return "pinch"
     if is_fist(lms):
         return "fist"
     if is_pointing(lms):

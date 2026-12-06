@@ -33,6 +33,7 @@ class ControlSession:
         self._controlling: str | None = None
         self._palm_since: float | None = None
         self._palm_latched = False  # pose must be broken before another toggle
+        self._pinch_held = False
         self._lost_since: float | None = None
         self._tracking = "none"
         self._pointer = RelativePointer(gain=self._cfg.pointer_gain, deadzone=self._cfg.pointer_deadzone)
@@ -138,6 +139,11 @@ class ControlSession:
                 return self._emit(Event(kind="disarmed", reason=reason))
             return []
         self._lost_since = None
+        if self._last_pose != "pinch" and self._pinch_held:
+            self._pinch_held = False
+            self._sink.release()
+            self._last_action = "release"
+            return self._emit(Event(kind="action_sent", action="release"))
         if self._last_pose == "open_palm":
             if self._palm_latched:
                 return []  # continuous hold must not toggle twice
@@ -152,6 +158,19 @@ class ControlSession:
             return []
         self._palm_latched = False
         self._palm_since = None
+        if self._last_pose == "pinch":
+            if not self._pinch_held:
+                self._pinch_held = True
+                self._last_gesture = "pinch"
+                self._sink.press()
+                self._last_action = "press"
+                return self._emit(Event(kind="action_sent", action="press"))
+            delta = self._pointer.delta(hand)
+            if delta is not None:
+                self._sink.move(*delta)
+                self._last_action = "drag"
+                return self._emit(Event(kind="action_sent", action="drag"))
+            return []
         if self._last_pose == "point":
             delta = self._pointer.delta(hand)
             if delta is not None:
@@ -163,10 +182,14 @@ class ControlSession:
         return []
 
     def _release_held(self) -> None:
-        # Ticket 02 adds button release here; kept as the single choke point.
-        pass
+        # Single choke point: every interruption path releases a held pinch.
+        if self._pinch_held:
+            self._pinch_held = False
+            self._sink.release()
+            self._last_action = "release"
 
     def _disarm(self, reason: str) -> None:
+        self._release_held()
         self._state = SessionState.STANDBY
         self._controlling = None
         self._pointer.rebase(None)
