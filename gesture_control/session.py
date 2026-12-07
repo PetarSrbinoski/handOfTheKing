@@ -36,6 +36,7 @@ class ControlSession:
         self._palm_hand: str | None = None
         self._prev_pose: str | None = None
         self._pinch_held = False
+        self._pinch_entry_blocked = False  # set after a gap: no press without fresh entry
         self._lost_since: float | None = None
         self._tracking = "none"
         self._pointer = RelativePointer(gain=self._cfg.pointer_gain, deadzone=self._cfg.pointer_deadzone)
@@ -57,7 +58,10 @@ class ControlSession:
         self._camera_open = False
         self._state = SessionState.PAUSED
         self._palm_since = None
+        self._palm_hand = None
+        self._palm_latched = False  # the pose was broken by the pause itself
         self._controlling = None
+        self._lost_since = None  # a pause must not carry a stale loss deadline
         return self._emit(Event(kind="paused"), Event(kind="camera_closed"))
 
     def resume(self) -> list[Event]:
@@ -122,6 +126,11 @@ class ControlSession:
             return []
         if self._palm_latched:
             return []
+        if sum(1 for h in f.hands if poses.is_open_palm(h.landmarks)) > 1:
+            # Two palms: ambiguous candidate, the hold never accrues.
+            self._palm_since = None
+            self._palm_hand = None
+            return []
         if hand.handedness != self._palm_hand or self._palm_since is None:
             # The hold is tied to one continuously tracked hand.
             self._palm_since = f.timestamp
@@ -142,6 +151,7 @@ class ControlSession:
             # Tracking loss or uncertain identity disarms; a re-shown hand
             # never auto-arms.
             self._palm_since = None  # a tracking gap never counts toward a hold
+            self._pinch_entry_blocked = True  # a replacement hand must pinch afresh
             if self._lost_since is None:
                 self._lost_since = f.timestamp
             if f.timestamp - self._lost_since >= self._cfg.loss_timeout_s:
@@ -162,6 +172,7 @@ class ControlSession:
             self._pinch_held = False
             self._sink.release()
             self._last_action = "release"
+            self._last_suppressed = None
             return self._emit(Event(kind="action_sent", action="release"))
         if self._last_pose == "open_palm":
             if self._palm_latched:
@@ -177,17 +188,23 @@ class ControlSession:
             return []
         self._palm_latched = False
         self._palm_since = None
+        if self._last_pose != "pinch":
+            self._pinch_entry_blocked = False
         if self._last_pose == "pinch":
             if not self._pinch_held:
+                if self._pinch_entry_blocked:
+                    return []  # reacquired mid-pinch: press needs a fresh entry
                 self._pinch_held = True
                 self._last_gesture = "pinch"
                 self._sink.press()
                 self._last_action = "press"
+                self._last_suppressed = None
                 return self._emit(Event(kind="action_sent", action="press"))
             delta = self._pointer.delta(hand)
             if delta is not None:
                 self._sink.move(*delta)
                 self._last_action = "drag"
+                self._last_suppressed = None
                 return self._emit(Event(kind="action_sent", action="drag"))
             return []
         if self._last_pose == "point":
@@ -195,6 +212,7 @@ class ControlSession:
             if delta is not None:
                 self._sink.move(*delta)
                 self._last_action = "move pointer"
+                self._last_suppressed = None
                 return self._emit(Event(kind="action_sent", action="move pointer"))
         else:
             self._pointer.rebase(hand)  # freeze: fist, scroll, pinch, ambiguous
@@ -216,6 +234,7 @@ class ControlSession:
         self._palm_hand = None
         self._palm_latched = True  # hand must leave the pose before re-arming
         self._lost_since = None
+        self._pinch_entry_blocked = False
         self._last_suppressed = reason
 
     def _emit(self, *events: Event) -> list[Event]:

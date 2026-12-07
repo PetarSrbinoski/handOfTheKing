@@ -57,9 +57,9 @@ class DebugView:
         return self._root
 
     def hide(self) -> None:
-        # Closing the preview stops rendering only; control keeps running.
+        # Closing the preview stops rendering only; status and keys stay live.
         self._hidden = True
-        self._root.withdraw()
+        self._canvas.grid_remove()
 
     @property
     def hidden(self) -> bool:
@@ -73,17 +73,22 @@ class DebugView:
         camera_ok: bool,
     ) -> None:
         tk = self._tk
-        self._canvas.delete("all")  # no accumulating canvas items across frames
+        if self._hidden:
+            # Preview gone; status labels keep updating so controls stay visible.
+            pass
+        else:
+            self._canvas.delete("all")  # no accumulating canvas items across frames
         self._blurred = report.state.name == "PAUSED"
-        if not self._blurred and bgr is not None and camera_ok:
+        if not self._blurred and bgr is not None and camera_ok and not self._hidden:
             img = self._to_photo(bgr)
             if img is not None:
                 self._photo = img
                 self._canvas.create_image(0, 0, image=img, anchor="nw")
         else:
-            self._canvas.delete("all")
-            self._canvas.create_text(320, 240, text="paused / no camera", fill="white")
-        if hand_landmarks and not self._blurred:
+            if not self._hidden:
+                self._canvas.delete("all")
+                self._canvas.create_text(320, 240, text="paused / no camera", fill="white")
+        if hand_landmarks and not self._blurred and not self._hidden:
             for x, y, _ in hand_landmarks:
                 self._canvas.create_oval(x * 640 - 2, y * 480 - 2, x * 640 + 2, y * 480 + 2, fill="red")
         for key, value in (

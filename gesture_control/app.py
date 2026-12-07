@@ -7,6 +7,7 @@ Keys: p = pause, r = resume, q = quit.
 from __future__ import annotations
 
 from . import poses
+from .model import SessionState
 from .session import ControlSession
 from .view import DebugView
 
@@ -50,8 +51,13 @@ def main(camera_index: int = 0) -> int:
         close_tracker()
 
     def on_resume() -> None:
-        session.resume()
-        open_tracker()
+        open_tracker()  # open the device first; only then claim it recovered
+        if not camera_ok:
+            return
+        if session.state is SessionState.PAUSED:
+            session.resume()
+        else:
+            session.on_camera_recovered()
 
     def on_quit() -> None:
         session.shutdown()
@@ -80,12 +86,12 @@ def main(camera_index: int = 0) -> int:
             else:
                 hf = tracker.process(bgr)
                 if hf is not None:
-                    session.on_frames(hf)
+                    # Select the hand the session would see BEFORE it mutates.
                     hand = poses.hand_of(hf.hands, session.status().controlling_hand)
+                    session.on_frames(hf)
                     if hand is not None:
                         hand_landmarks = list(hand.landmarks)
-        if not view.hidden:
-            view.render(session.status(now=bgr_time()), bgr, hand_landmarks, camera_ok)
+        view.render(session.status(now=bgr_time()), bgr, hand_landmarks, camera_ok)
         view.root.after(15, tick)
 
     view.root.after(15, tick)
