@@ -33,6 +33,8 @@ class ControlSession:
         self._controlling: str | None = None
         self._palm_since: float | None = None
         self._palm_latched = False  # pose must be broken before another toggle
+        self._palm_hand: str | None = None
+        self._prev_pose: str | None = None
         self._pinch_held = False
         self._lost_since: float | None = None
         self._tracking = "none"
@@ -90,8 +92,10 @@ class ControlSession:
     def on_frames(self, f: HandFrame) -> list[Event]:
         if self._closed or self._state is SessionState.PAUSED or not self._camera_open:
             return []
+        prev_pose = self._last_pose
         hand = poses.hand_of(f.hands, self._controlling)
         self._last_pose = poses.classify(hand.landmarks) if hand else None
+        self._prev_pose = prev_pose
         if self._state is SessionState.ARMED:
             if hand is not None and hand.handedness == self._controlling:
                 self._tracking = "ok"
@@ -110,16 +114,22 @@ class ControlSession:
         # Ordinary motion and brief waves are ignored; only a sustained
         # open-palm hold with known handedness can arm.
         if hand is None or hand.handedness is None or self._last_pose != "open_palm":
+            if hand is not None and self._last_pose in ("point", "pinch", "scroll", "fist"):
+                self._last_suppressed = "not armed"
             self._palm_since = None
+            self._palm_hand = None
             self._palm_latched = False
             return []
         if self._palm_latched:
             return []
-        if self._palm_since is None:
+        if hand.handedness != self._palm_hand or self._palm_since is None:
+            # The hold is tied to one continuously tracked hand.
             self._palm_since = f.timestamp
+            self._palm_hand = hand.handedness
             return []
         if f.timestamp - self._palm_since >= self._cfg.arming_hold_s:
             self._palm_since = None
+            self._palm_hand = None
             self._palm_latched = True
             self._controlling = hand.handedness
             self._pointer.rebase(hand)
@@ -131,6 +141,7 @@ class ControlSession:
         if hand is None or hand.handedness != self._controlling:
             # Tracking loss or uncertain identity disarms; a re-shown hand
             # never auto-arms.
+            self._palm_since = None  # a tracking gap never counts toward a hold
             if self._lost_since is None:
                 self._lost_since = f.timestamp
             if f.timestamp - self._lost_since >= self._cfg.loss_timeout_s:
@@ -138,7 +149,15 @@ class ControlSession:
                 self._disarm(reason=reason)
                 return self._emit(Event(kind="disarmed", reason=reason))
             return []
-        self._lost_since = None
+        if self._lost_since is not None:
+            # Reacquisition after a gap: honor the deadline before trusting it.
+            if f.timestamp - self._lost_since >= self._cfg.loss_timeout_s:
+                self._disarm(reason="tracking lost")
+                return self._emit(Event(kind="disarmed", reason="tracking lost"))
+            self._lost_since = None
+            self._pointer.rebase(hand)  # stale baseline: no jump on reacquire
+        if self._last_pose in ("point", "pinch") and self._prev_pose != self._last_pose:
+            self._pointer.rebase(hand)  # pose change: first frame establishes baseline
         if self._last_pose != "pinch" and self._pinch_held:
             self._pinch_held = False
             self._sink.release()
@@ -194,6 +213,7 @@ class ControlSession:
         self._controlling = None
         self._pointer.rebase(None)
         self._palm_since = None
+        self._palm_hand = None
         self._palm_latched = True  # hand must leave the pose before re-arming
         self._lost_since = None
         self._last_suppressed = reason

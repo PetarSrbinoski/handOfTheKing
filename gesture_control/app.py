@@ -6,8 +6,15 @@ Keys: p = pause, r = resume, q = quit.
 
 from __future__ import annotations
 
+from . import poses
 from .session import ControlSession
 from .view import DebugView
+
+
+def bgr_time() -> float:
+    import time
+
+    return time.monotonic()
 
 
 def main(camera_index: int = 0) -> int:
@@ -18,10 +25,38 @@ def main(camera_index: int = 0) -> int:
     tracker: HandTracker | None = None
     camera_ok = True
 
-    def on_camera_error() -> None:
-        nonlocal camera_ok
+    def close_tracker() -> None:
+        nonlocal tracker, camera_ok
+        if tracker is not None:
+            tracker.close()
+            tracker = None
         camera_ok = False
+
+    def open_tracker() -> None:
+        nonlocal tracker, camera_ok
+        if tracker is None:
+            try:
+                tracker = HandTracker(camera_index)
+                camera_ok = True
+            except CameraUnavailable:
+                on_camera_error()
+
+    def on_camera_error() -> None:
+        close_tracker()
         session.on_camera_error()
+
+    def on_pause() -> None:
+        session.pause()  # pausing closes the camera, not just the state
+        close_tracker()
+
+    def on_resume() -> None:
+        session.resume()
+        open_tracker()
+
+    def on_quit() -> None:
+        session.shutdown()
+        close_tracker()
+        view.root.destroy()
 
     try:
         tracker = HandTracker(camera_index)
@@ -29,13 +64,13 @@ def main(camera_index: int = 0) -> int:
         on_camera_error()
 
     view = DebugView(
-        on_pause=session.pause,
-        on_resume=session.resume,
-        on_close=session.shutdown,
+        on_pause=on_pause,
+        on_resume=on_resume,
+        on_close_view=lambda: view.hide(),
+        on_quit=on_quit,
     )
 
     def tick() -> None:
-        nonlocal camera_ok
         bgr = None
         hand_landmarks = None
         if tracker is not None and camera_ok:
@@ -46,16 +81,16 @@ def main(camera_index: int = 0) -> int:
                 hf = tracker.process(bgr)
                 if hf is not None:
                     session.on_frames(hf)
-                    hand = next((h for h in hf.hands if h.handedness), None)
+                    hand = poses.hand_of(hf.hands, session.status().controlling_hand)
                     if hand is not None:
                         hand_landmarks = list(hand.landmarks)
-        view.render(session.status(), bgr, hand_landmarks, camera_ok)
+        if not view.hidden:
+            view.render(session.status(now=bgr_time()), bgr, hand_landmarks, camera_ok)
         view.root.after(15, tick)
 
     view.root.after(15, tick)
     view.run_forever()
-    if tracker is not None:
-        tracker.close()
+    close_tracker()
     return 0
 
 

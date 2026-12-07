@@ -17,7 +17,8 @@ class DebugView:
         self,
         on_pause: Callable[[], object],
         on_resume: Callable[[], object],
-        on_close: Callable[[], object],
+        on_close_view: Callable[[], object],
+        on_quit: Callable[[], object],
     ) -> None:
         import tkinter as tk  # noqa: PLC0415 — lazy runtime dependency
         from tkinter import ttk  # noqa: PLC0415
@@ -26,10 +27,11 @@ class DebugView:
         self._ttk = ttk
         self._on_pause = on_pause
         self._on_resume = on_resume
-        self._on_close = on_close
+        self._on_close_view = on_close_view
+        self._on_quit = on_quit
         root = self._root = tk.Tk()
         root.title("gesture-control debug")
-        root.protocol("WM_DELETE_WINDOW", self._close)
+        root.protocol("WM_DELETE_WINDOW", self.hide)
         self._canvas = tk.Canvas(root, width=640, height=480, bg="black")
         self._canvas.grid(row=0, column=0, rowspan=6)
         self._labels: dict[str, ttk.Label] = {}
@@ -45,17 +47,23 @@ class DebugView:
         self._events.grid(row=8, column=0, columnspan=2, sticky="w")
         root.bind("p", lambda e: self._on_pause())
         root.bind("r", lambda e: self._on_resume())
-        root.bind("q", lambda e: self._close())
+        root.bind("q", lambda e: self._on_quit())
         self._blurred = False
+        self._hidden = False
         self._photo: Any = None
 
     @property
     def root(self) -> Any:
         return self._root
 
-    def _close(self) -> None:
-        self._on_close()
-        self._root.destroy()
+    def hide(self) -> None:
+        # Closing the preview stops rendering only; control keeps running.
+        self._hidden = True
+        self._root.withdraw()
+
+    @property
+    def hidden(self) -> bool:
+        return self._hidden
 
     def render(
         self,
@@ -65,6 +73,7 @@ class DebugView:
         camera_ok: bool,
     ) -> None:
         tk = self._tk
+        self._canvas.delete("all")  # no accumulating canvas items across frames
         self._blurred = report.state.name == "PAUSED"
         if not self._blurred and bgr is not None and camera_ok:
             img = self._to_photo(bgr)

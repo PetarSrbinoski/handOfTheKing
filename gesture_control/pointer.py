@@ -32,7 +32,7 @@ class RelativePointer:
         dy = tip[1] - self._baseline[1]
         if self.mirror_x:
             dx = -dx
-        self._baseline = tip
         if max(abs(dx), abs(dy)) < self.deadzone:
-            return None
+            return None  # baseline holds: slow motion accumulates, never drops
+        self._baseline = tip
         return (dx * self.gain, dy * self.gain)

@@ -42,7 +42,8 @@ class HandTracker:
             for i, lms in enumerate(result.multi_hand_landmarks):
                 handedness: str | None = None
                 if result.multi_handedness and i < len(result.multi_handedness):
-                    handedness = result.multi_handedness[i].classification[0].label
+                    cls = result.multi_handedness[i].classification[0]
+                    handedness = cls.label if cls.score >= 0.7 else None
                 hands.append(
                     Hand(
                         landmarks=tuple((float(lm.x), float(lm.y), float(lm.z)) for lm in lms.landmark),

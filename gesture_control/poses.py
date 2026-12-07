@@ -90,8 +90,7 @@ def classify(lms: Landmarks) -> str:
 def hand_of(frame_hands: tuple[Hand, ...], controlling: str | None) -> Hand | None:
     """Pick the hand to process: the Controlling Hand when armed, else any."""
     if controlling is not None:
-        for h in frame_hands:
-            if h.handedness == controlling:
-                return h
-        return None
+        matches = [h for h in frame_hands if h.handedness == controlling]
+        # A unique, continuous match only: duplicates are ambiguous, not control.
+        return matches[0] if len(matches) == 1 else None
     return frame_hands[0] if frame_hands else None
