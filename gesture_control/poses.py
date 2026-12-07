@@ -87,6 +87,12 @@ def classify(lms: Landmarks) -> str:
     return "ambiguous"
 
 
+def standby_hand(frame_hands: tuple[Hand, ...]) -> Hand | None:
+    """The sole open-palm candidate with known handedness, order-independent."""
+    palms = [h for h in frame_hands if h.handedness is not None and is_open_palm(h.landmarks)]
+    return palms[0] if len(palms) == 1 else None
+
+
 def hand_of(frame_hands: tuple[Hand, ...], controlling: str | None) -> Hand | None:
     """Pick the hand to process: the Controlling Hand when armed, else any."""
     if controlling is not None:

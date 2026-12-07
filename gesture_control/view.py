@@ -45,6 +45,8 @@ class DebugView:
         self._bar.grid(row=7, column=1, sticky="w")
         self._events = tk.Listbox(root, height=8, width=50)
         self._events.grid(row=8, column=0, columnspan=2, sticky="w")
+        self._show_btn = ttk.Button(root, text="Show preview", command=self.show)
+        self._show_btn.grid(row=9, column=1, sticky="w")
         root.bind("p", lambda e: self._on_pause())
         root.bind("r", lambda e: self._on_resume())
         root.bind("q", lambda e: self._on_quit())
@@ -64,6 +66,11 @@ class DebugView:
     @property
     def hidden(self) -> bool:
         return self._hidden
+
+    def show(self) -> None:
+        # Restore the preview from the surviving status surface.
+        self._hidden = False
+        self._canvas.grid()
 
     def render(
         self,
