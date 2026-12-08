@@ -10,11 +10,33 @@ class InputSink(Protocol):
     def move(self, dx: float, dy: float) -> None: ...
     def press(self) -> None: ...
     def release(self) -> None: ...
-    def scroll(self, dy: float, dx: float) -> None: ...
+    def scroll(self, dy: float, dx: float) -> tuple[int, int]: ...
+    def reset_scroll(self) -> None: ...
+
+
+class WheelAccumulator:
+    """Carries fractional wheel motion per axis until it makes whole steps."""
+
+    def __init__(self) -> None:
+        self._frac = [0.0, 0.0]  # (y, x)
+
+    def add(self, y: float, x: float) -> tuple[int, int]:
+        steps: list[int] = []
+        for i, v in enumerate((y, x)):
+            total = self._frac[i] + v
+            step = int(total)
+            self._frac[i] = total - step
+            steps.append(step)
+        return (steps[0], steps[1])
+
+    def reset(self) -> None:
+        self._frac = [0.0, 0.0]
 
 
 class RecordingInputSink:
     """Records every delivered input as (op, args) tuples, in order."""
+
+    WHEEL_UNITS = 40  # same conversion as WindowsInputSink, minus the accumulator
 
     def __init__(self) -> None:
         self.ops: list[tuple[str, tuple[float, ...]]] = []
@@ -28,8 +50,12 @@ class RecordingInputSink:
     def release(self) -> None:
         self.ops.append(("release", ()))
 
-    def scroll(self, dy: float, dx: float) -> None:
+    def scroll(self, dy: float, dx: float) -> tuple[int, int]:
         self.ops.append(("scroll", (dy, dx)))
+        return (int(-dy * self.WHEEL_UNITS), int(dx * self.WHEEL_UNITS))
+
+    def reset_scroll(self) -> None:
+        self.ops.append(("reset_scroll", ()))
 
     # -- query helpers used by tests -------------------------------------
     def count(self, op: str) -> int:
@@ -53,6 +79,7 @@ class WindowsInputSink:
 
         self._button = Button
         self._mouse = Controller()
+        self._wheels = WheelAccumulator()
         user32 = ctypes.windll.user32  # type: ignore[attr-defined]
         self._width = user32.GetSystemMetrics(0)
         self._height = user32.GetSystemMetrics(1)
@@ -66,6 +93,11 @@ class WindowsInputSink:
     def release(self) -> None:
         self._mouse.release(self._button.left)
 
-    def scroll(self, dy: float, dx: float) -> None:
+    def scroll(self, dy: float, dx: float) -> tuple[int, int]:
         # pynput positive y scrolls up; session dy is "scroll down" positive.
-        self._mouse.scroll(int(dx * self.WHEEL_UNITS), int(-dy * self.WHEEL_UNITS))
+        # Fractional motion carries over until it makes whole wheel steps.
+        return self._wheels.add(-dy * self.WHEEL_UNITS, dx * self.WHEEL_UNITS)
+
+    def reset_scroll(self) -> None:
+        # Interruption (disarm, pause, pose exit): drop any carried fraction.
+        self._wheels.reset()

@@ -16,6 +16,7 @@ RING_MCP, PINKY_MCP = 13, 17
 _FINGERS = {"index": (INDEX_TIP, INDEX_PIP), "middle": (12, 10), "ring": (16, 14), "pinky": (20, 18)}
 
 PINCH_RATIO = 0.3
+PINCH_RELEASE_RATIO = 0.36  # hysteresis: gap between the two thresholds keeps the current state
 EXTENDED_RATIO = 1.15  # tip-vs-pip distance from wrist, beyond this = extended
 CURLLED_RATIO = 0.95  # below this = curled
 

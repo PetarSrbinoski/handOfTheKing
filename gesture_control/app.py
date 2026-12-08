@@ -56,10 +56,13 @@ class CameraBridge:
             return False
 
     def close(self) -> None:
-        if self.tracker is not None:
-            self.tracker.close()
-        self.tracker = None
+        tracker, self.tracker = self.tracker, None
         self.camera_ok = False
+        if tracker is not None:
+            try:
+                tracker.close()
+            except Exception:
+                pass  # teardown failure must not strand session cleanup
 
     def read_bgr(self) -> Any | None:
         if self.tracker is None or not self.camera_ok:
@@ -71,15 +74,15 @@ class CameraBridge:
         self.close()
 
     def on_resume(self) -> None:
+        was_open = self.tracker is not None and self.camera_ok
         if not self.open():
             # A failed reopen while paused keeps the session paused.
             if self._session.state is not SessionState.PAUSED:
                 self._session.on_camera_error()
             return
         if self._session.state is SessionState.PAUSED:
-            self._session.resume()
-        else:
-            self._session.on_camera_recovered()
+            self._session.resume(reopened=not was_open)
+        # Running with a healthy camera: no-op, no spurious reopen event.
 
     def on_read_failure(self) -> None:
         self.close()
@@ -112,23 +115,29 @@ def main(camera_index: int = 0) -> int:
     )
 
     def tick() -> None:
-        bgr = bridge.read_bgr()
-        hand_landmarks = None
-        if bgr is None and bridge.tracker is not None:
+        try:
+            bgr = bridge.read_bgr()
+            hand_landmarks = None
+            if bgr is None and bridge.tracker is not None:
+                bridge.on_read_failure()
+            elif bgr is not None and bridge.tracker is not None:
+                hf = bridge.tracker.process(bgr)
+                if hf is not None:
+                    # Select the hand the session would see BEFORE it mutates.
+                    ctrl = session.status().controlling_hand
+                    hand = poses.hand_of(hf.hands, ctrl)
+                    if hand is None and ctrl is None:
+                        hand = poses.standby_hand(hf.hands)
+                    session.on_frames(hf)
+                    if hand is not None:
+                        hand_landmarks = list(hand.landmarks)
+            view.render(session.status(now=bgr_time()), bgr, hand_landmarks, bridge.camera_ok)
+        except Exception:
+            # Backend failures route through the same cleanup as a failed
+            # read: held button released, camera error reported, loop alive.
             bridge.on_read_failure()
-        elif bgr is not None and bridge.tracker is not None:
-            hf = bridge.tracker.process(bgr)
-            if hf is not None:
-                # Select the hand the session would see BEFORE it mutates.
-                ctrl = session.status().controlling_hand
-                hand = poses.hand_of(hf.hands, ctrl)
-                if hand is None and ctrl is None:
-                    hand = poses.standby_hand(hf.hands)
-                session.on_frames(hf)
-                if hand is not None:
-                    hand_landmarks = list(hand.landmarks)
-        view.render(session.status(now=bgr_time()), bgr, hand_landmarks, bridge.camera_ok)
-        view.root.after(15, tick)
+        # shortcut: standby interval is a first trial, tune from ticket-04 power/latency measurements
+        view.root.after(100 if session.state is SessionState.STANDBY else 15, tick)
 
     view.root.after(15, tick)
     view.run_forever()

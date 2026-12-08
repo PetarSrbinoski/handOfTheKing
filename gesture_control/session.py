@@ -35,6 +35,8 @@ class ControlSession:
         self._controlling: str | None = None
         self._palm_since: float | None = None
         self._palm_latched = False  # pose must be broken before another toggle
+        self._latched_hand: str | None = None  # the hand that set the latch
+        self._hold_wrist: tuple[float, float] | None = None  # standby hold continuity
         self._palm_hand: str | None = None
         self._prev_pose: str | None = None
         self._pinch_held = False
@@ -50,6 +52,7 @@ class ControlSession:
         self._last_gesture: str | None = None
         self._last_action: str | None = None
         self._last_suppressed: str | None = None
+        self._last_scroll: tuple[int, int] | None = None  # signed wheel steps last sent
         self._recent: list[Event] = []
 
     # -- manual controls ----------------------------------------------------
@@ -70,14 +73,20 @@ class ControlSession:
         self._controlling = None
         self._lost_since = None  # a pause must not carry a stale loss deadline
         self._ctrl_pos = None
+        self._hold_wrist = None
+        self._last_scroll = None
+        self._sink.reset_scroll()
         return self._emit(Event(kind="paused"), Event(kind="camera_closed"))
 
-    def resume(self) -> list[Event]:
+    def resume(self, reopened: bool = True) -> list[Event]:
         if self._state is not SessionState.PAUSED or self._closed:
             return []
         self._camera_open = True
         self._state = SessionState.STANDBY
-        return self._emit(Event(kind="resumed"), Event(kind="camera_reopened"))
+        events = [Event(kind="resumed")]
+        if reopened:  # only claim a reopen when the camera actually reopened
+            events.append(Event(kind="camera_reopened"))
+        return self._emit(*events)
 
     def on_camera_error(self) -> list[Event]:
         if self._closed:
@@ -132,19 +141,38 @@ class ControlSession:
                 self._last_suppressed = "not armed"
             self._palm_since = None
             self._palm_hand = None
-            self._palm_latched = False
+            self._hold_wrist = None
+            # The latch survives unless the latched hand broke pose or was lost;
+            # a second palm in the frame is not a pose break.
+            if self._latched_hand is not None:
+                seen = [h for h in f.hands if h.handedness == self._latched_hand]
+                if not seen or any(not poses.is_open_palm(h.landmarks) for h in seen):
+                    self._palm_latched = False
+                    self._latched_hand = None
             return []
         if self._palm_latched:
             return []
-        if palm.handedness != self._palm_hand or self._palm_since is None:
-            # The hold is tied to one continuously tracked hand.
+        wrist = (palm.landmarks[0][0], palm.landmarks[0][1])
+        jumped = (
+            self._hold_wrist is not None
+            and math.hypot(
+                wrist[0] - self._hold_wrist[0], wrist[1] - self._hold_wrist[1]
+            )
+            > self._cfg.max_frame_jump
+        )
+        if palm.handedness != self._palm_hand or self._palm_since is None or jumped:
+            # The hold is tied to one continuously tracked hand, in one place.
             self._palm_since = f.timestamp
             self._palm_hand = palm.handedness
+            self._hold_wrist = wrist
             return []
+        self._hold_wrist = wrist
         if f.timestamp - self._palm_since >= self._cfg.arming_hold_s:
             self._palm_since = None
             self._palm_hand = None
+            self._hold_wrist = None
             self._palm_latched = True
+            self._latched_hand = palm.handedness
             self._controlling = palm.handedness
             self._ctrl_pos = (palm.landmarks[0][0], palm.landmarks[0][1])  # wrist: pose-invariant
             self._pointer.rebase(palm)
@@ -159,6 +187,8 @@ class ControlSession:
             # never auto-arms.
             self._palm_since = None  # a tracking gap never counts toward a hold
             self._palm_latched = False  # a lost hand interrupts the hold too
+            self._latched_hand = None
+            self._hold_wrist = None
             self._pinch_entry_blocked = True  # a replacement hand must pinch afresh
             if self._lost_since is None:
                 self._lost_since = f.timestamp
@@ -172,10 +202,16 @@ class ControlSession:
         # pose changes (extended vs curled), which would fake a replacement.
         tip = (hand.landmarks[0][0], hand.landmarks[0][1])
         if self._lost_since is not None:
-            # Reacquisition after a gap: honor the deadline before trusting it.
+            # Reacquisition after a gap: honor the deadline, then check that
+            # the wrist is still where the loss left it before trusting it.
             if f.timestamp - self._lost_since >= self._cfg.loss_timeout_s:
                 self._disarm(reason="tracking lost")
                 return self._emit(Event(kind="disarmed", reason="tracking lost"))
+            if self._ctrl_pos is not None and math.hypot(
+                tip[0] - self._ctrl_pos[0], tip[1] - self._ctrl_pos[1]
+            ) > self._cfg.max_frame_jump:
+                self._disarm(reason="hand replaced")
+                return self._emit(Event(kind="disarmed", reason="hand replaced"))
             self._lost_since = None
             self._pointer.rebase(hand)  # stale baseline: no jump on reacquire
             self._scroll_pointer.rebase(hand)
@@ -191,9 +227,19 @@ class ControlSession:
         if self._last_pose in ("point", "pinch", "scroll") and self._prev_pose != self._last_pose:
             self._pointer.rebase(hand)  # pose change: first frame establishes baseline
             self._scroll_pointer.rebase(hand)
+            if self._last_pose in ("point", "pinch"):  # leaving scroll: drop carry
+                self._last_scroll = None
+                self._sink.reset_scroll()
             if self._last_pose == "point":
                 self._last_gesture = "recenter"  # pointer baseline reset, debug-visible
-        if self._last_pose != "pinch" and self._pinch_held:
+        if self._last_pose in ("open_palm", "point", "scroll", "fist"):
+            # A verified non-pinch pose opens fresh pinch entry again.
+            self._pinch_entry_blocked = False
+        if (
+            self._pinch_held
+            and poses.pinch_gap(hand.landmarks) > poses.PINCH_RELEASE_RATIO
+        ):
+            # Hysteresis band keeps a jittery gap from releasing and re-pressing.
             self._pinch_held = False
             self._sink.release()
             self._last_action = "release"
@@ -212,10 +258,9 @@ class ControlSession:
                 return self._emit(Event(kind="disarmed", reason="palm hold"))
             return []
         self._palm_latched = False
+        self._latched_hand = None
         self._palm_since = None
-        if self._last_pose != "pinch":
-            self._pinch_entry_blocked = False
-        if self._last_pose == "pinch":
+        if self._last_pose == "pinch" or self._pinch_held:
             if not self._pinch_held:
                 if self._pinch_entry_blocked:
                     self._last_suppressed = "pinch entry blocked"  # reacquired mid-pinch
@@ -237,7 +282,11 @@ class ControlSession:
             # Scroll pose drives the wheel only; the pointer stays put.
             delta = self._scroll_pointer.delta(hand)
             if delta is not None:
-                self._sink.scroll(delta[1], delta[0])  # sink takes (dy, dx)
+                steps = self._sink.scroll(delta[1], delta[0])  # sink takes (dy, dx)
+                if steps == (0, 0):  # below one wheel step: nothing was sent
+                    self._last_suppressed = "scroll below wheel step"
+                    return []
+                self._last_scroll = steps
                 self._last_gesture = "scroll"
                 self._last_action = "scroll"
                 self._last_suppressed = None
@@ -263,6 +312,8 @@ class ControlSession:
             self._last_action = "release"
 
     def _disarm(self, reason: str) -> None:
+        controlling = self._controlling
+        latched = reason == "palm hold"  # only a pose-preserving disarm latches
         self._release_held()
         self._state = SessionState.STANDBY
         self._controlling = None
@@ -270,10 +321,14 @@ class ControlSession:
         self._scroll_pointer.rebase(None)
         self._palm_since = None
         self._palm_hand = None
-        self._palm_latched = True  # hand must leave the pose before re-arming
+        self._palm_latched = latched
+        self._latched_hand = controlling if latched else None
+        self._hold_wrist = None
         self._lost_since = None
         self._pinch_entry_blocked = False
         self._ctrl_pos = None
+        self._last_scroll = None
+        self._sink.reset_scroll()
         self._last_suppressed = reason
 
     def _emit(self, *events: Event) -> list[Event]:
@@ -296,5 +351,6 @@ class ControlSession:
             last_gesture=self._last_gesture,
             last_action=self._last_action,
             last_suppressed_reason=self._last_suppressed,
+            last_scroll=self._last_scroll,
             recent_events=list(self._recent),
         )
