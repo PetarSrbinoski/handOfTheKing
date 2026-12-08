@@ -104,7 +104,7 @@ class DebugView:
             ("tracking", report.tracking),
             ("hand", report.controlling_hand or "-"),
             ("pose", report.last_pose or "-"),
-            ("mode", "scroll" if report.last_pose in ("fist", "scroll") else "pointer"),
+            ("mode", "scroll" if report.last_pose == "scroll" else "pointer"),
             ("action", report.last_action or "-"),
             (
                 "scroll",
