@@ -1,6 +1,9 @@
 # Runtime deps for `python -m gesture_control.app` on Windows (Python 3.12).
 # tkinter ships with the Python install; tests need no extras beyond pytest.
-opencv-python>=4.8
-mediapipe>=0.10,<0.11
+# Pins: mediapipe 0.10.21 is the last line with the legacy `mp.solutions` API
+# (0.10.30+ and 1.x removed it); opencv 4.x works with the numpy 1.x that
+# mediapipe 0.10.21 requires.
+opencv-python>=4.8,<5
+mediapipe==0.10.21
 pynput>=1.7
 pillow>=10
