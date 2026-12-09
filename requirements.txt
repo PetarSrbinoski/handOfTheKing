@@ -1,4 +1,4 @@
-# Runtime deps for `python -m gesture_control.app` on Windows (Python 3.11).
+# Runtime deps for `python -m gesture_control.app` on Windows (Python 3.12).
 # tkinter ships with the Python install; tests need no extras beyond pytest.
 opencv-python>=4.8
 mediapipe>=0.10
