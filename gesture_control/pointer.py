@@ -26,6 +26,7 @@ class RelativePointer:
         self._alpha = smooth_alpha
         self._baseline: tuple[float, float] | None = None
         self._smooth: tuple[float, float] | None = None
+        self._prev_raw: tuple[float, float] | None = None
 
     def rebase(self, hand: Hand | None) -> None:
         tip = (hand.landmarks[8][0], hand.landmarks[8][1]) if hand else None
@@ -41,9 +42,17 @@ class RelativePointer:
         raw = (hand.landmarks[8][0], hand.landmarks[8][1])
         if self._smooth is None:
             self._smooth = raw
+        elif raw == self._prev_raw:
+            # Stationary hand: snap smoother+baseline together, else the EMA
+            # convergence tail leaks a few phantom moves after every stop.
+            self._smooth = raw
+            self._baseline = raw
+            self._prev_raw = raw
+            return None
         else:
             a = self._alpha
             self._smooth = (a * raw[0] + (1 - a) * self._smooth[0], a * raw[1] + (1 - a) * self._smooth[1])
+        self._prev_raw = raw
         tip = self._smooth
         if self._baseline is None:
             self._baseline = tip
