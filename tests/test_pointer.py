@@ -53,3 +53,34 @@ def test_unrelated_second_hand_cannot_take_over() -> None:
         t += 0.1
     assert sink.moves() == []
     assert state_of(session) == SessionState.ARMED
+
+
+def test_finger_jitter_does_not_move_pointer() -> None:
+    """Desk-test finding: raw landmark jitter crossed the deadzone and made
+    clicks move the mouse; the EMA smoother must absorb it."""
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    t = 1.5
+    session.on_frames(frame(make_hand("point"), t=t))  # baseline
+    t += 0.1
+    for i in range(10):  # +-0.6% alternating tremor
+        hand = make_hand("point")
+        if i % 2:
+            hand = shift(hand, 0.006, 0.0)
+        session.on_frames(frame(hand, t=t))
+        t += 0.1
+    assert sink.moves() == []
+
+
+def test_steady_drift_still_moves_after_smoothing() -> None:
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    t = 1.5
+    hand = make_hand("point")
+    session.on_frames(frame(hand, t=t))
+    t += 0.1
+    for _ in range(6):  # deliberate 1%/frame drift
+        hand = shift(hand, 0.01, 0.0)
+        session.on_frames(frame(hand, t=t))
+        t += 0.1
+    assert sink.moves()

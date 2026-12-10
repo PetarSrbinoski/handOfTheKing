@@ -13,18 +13,38 @@ class RelativePointer:
     pause, tracking loss) prevents a jump when motion resumes.
     """
 
-    def __init__(self, gain: float = 2.0, deadzone: float = 0.005, mirror_x: bool = True) -> None:
+    def __init__(
+        self,
+        gain: float = 2.0,
+        deadzone: float = 0.005,
+        mirror_x: bool = True,
+        smooth_alpha: float = 0.5,
+    ) -> None:
         self.gain = gain
         self.deadzone = deadzone
         self.mirror_x = mirror_x
+        self._alpha = smooth_alpha
         self._baseline: tuple[float, float] | None = None
+        self._smooth: tuple[float, float] | None = None
 
     def rebase(self, hand: Hand | None) -> None:
-        self._baseline = (hand.landmarks[8][0], hand.landmarks[8][1]) if hand else None
+        tip = (hand.landmarks[8][0], hand.landmarks[8][1]) if hand else None
+        self._baseline = tip
+        self._smooth = tip
 
     def delta(self, hand: Hand) -> tuple[float, float] | None:
-        """Movement since the last call, or None below deadzone/noise."""
-        tip = (hand.landmarks[8][0], hand.landmarks[8][1])
+        """Movement since the last call, or None below deadzone/noise.
+
+        The tip is low-pass filtered first: raw landmark jitter (~1-2% of the
+        frame) otherwise crosses the deadzone and reads as random jumps.
+        """
+        raw = (hand.landmarks[8][0], hand.landmarks[8][1])
+        if self._smooth is None:
+            self._smooth = raw
+        else:
+            a = self._alpha
+            self._smooth = (a * raw[0] + (1 - a) * self._smooth[0], a * raw[1] + (1 - a) * self._smooth[1])
+        tip = self._smooth
         if self._baseline is None:
             self._baseline = tip
             return None

@@ -96,7 +96,10 @@ class WindowsInputSink:
     def scroll(self, dy: float, dx: float) -> tuple[int, int]:
         # pynput positive y scrolls up; session dy is "scroll down" positive.
         # Fractional motion carries over until it makes whole wheel steps.
-        return self._wheels.add(-dy * self.WHEEL_UNITS, dx * self.WHEEL_UNITS)
+        steps = self._wheels.add(-dy * self.WHEEL_UNITS, dx * self.WHEEL_UNITS)
+        if steps != (0, 0):
+            self._mouse.scroll(steps[1], steps[0])  # (horizontal, vertical)
+        return steps
 
     def reset_scroll(self) -> None:
         # Interruption (disarm, pause, pose exit): drop any carried fraction.
