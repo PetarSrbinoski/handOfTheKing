@@ -23,15 +23,15 @@ def test_pointing_moves_cursor_relatively_and_stationary_hand_is_steady() -> Non
     t += 0.1
     assert sink.moves() == []
     # Move the hand right/down in image coords; cursor follows mirrored x.
-    for i in range(3):
+    for i in range(6):  # EMA lag converges: last delta ~= raw step
         hand = shift(hand, 0.02, 0.01)
         session.on_frames(frame(hand, t=t))
         t += 0.1
     moves = sink.moves()
     assert moves, "expected pointer movement"
     dx, dy = moves[-1]
-    assert dx == pytest.approx(-0.02 * 2.0)  # mirrored: hand right -> cursor left in raw coords
-    assert dy == pytest.approx(0.01 * 2.0)
+    assert dx == pytest.approx(-0.02 * 2.0, abs=0.002)  # mirrored x
+    assert dy == pytest.approx(0.01 * 2.0, abs=0.002)
     # Stationary hand: no further movement.
     before = len(sink.ops)
     for i in range(5):
