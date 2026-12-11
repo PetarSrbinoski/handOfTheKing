@@ -8,7 +8,7 @@ from conftest import frame, make_hand, shift
 
 from gesture_control.session import ControlSession
 from gesture_control.sinks import RecordingInputSink
-from gesture_control.model import SessionState
+from gesture_control.model import Hand, SessionState
 
 from test_arming import armed_session, state_of
 
@@ -23,7 +23,7 @@ def test_pointing_moves_cursor_relatively_and_stationary_hand_is_steady() -> Non
     t += 0.1
     assert sink.moves() == []
     # Move the hand right/down in image coords; cursor follows mirrored x.
-    for i in range(6):  # EMA lag converges: last delta ~= raw step
+    for _ in range(6):  # EMA lag converges: last delta ~= raw step
         hand = shift(hand, 0.02, 0.01)
         session.on_frames(frame(hand, t=t))
         t += 0.1
@@ -56,8 +56,7 @@ def test_unrelated_second_hand_cannot_take_over() -> None:
 
 
 def test_finger_jitter_does_not_move_pointer() -> None:
-    """Desk-test finding: raw landmark jitter crossed the deadzone and made
-    clicks move the mouse; the EMA smoother must absorb it."""
+    """Noise around a stationary hand should not move the cursor."""
     sink = RecordingInputSink()
     session = armed_session(sink)
     t = 1.5
@@ -72,15 +71,27 @@ def test_finger_jitter_does_not_move_pointer() -> None:
     assert sink.moves() == []
 
 
-def test_steady_drift_still_moves_after_smoothing() -> None:
+def test_slow_steady_motion_is_not_batched_into_jumps() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
-    t = 1.5
     hand = make_hand("point")
-    session.on_frames(frame(hand, t=t))
-    t += 0.1
-    for _ in range(6):  # deliberate 1%/frame drift
-        hand = shift(hand, 0.01, 0.0)
-        session.on_frames(frame(hand, t=t))
-        t += 0.1
-    assert sink.moves()
+    for i in range(31):
+        session.on_frames(frame(shift(hand, i * 0.0012, 0.0), t=1.5 + i / 30))
+    moves = sink.moves()
+    assert len(moves) >= 24  # moves most frames, not once per accumulated deadzone
+    assert all(0 < -dx <= 0.003 for dx, _ in moves)
+
+
+def test_finger_curl_does_not_move_pointer_during_pinch() -> None:
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    pinch = make_hand("pinch")
+    fingers_shifted = list(pinch.landmarks)
+    for i in (4, 8):  # closing the pinch further, without moving the palm
+        x, y, z = fingers_shifted[i]
+        fingers_shifted[i] = (x, y + 0.025, z)
+    session.on_frames(frame(pinch, t=1.5))
+    session.on_frames(frame(Hand(tuple(fingers_shifted), pinch.handedness), t=1.54))
+    session.on_frames(frame(make_hand("point"), t=1.58))
+    assert sink.count("press") == sink.count("release") == 1
+    assert sink.moves() == []

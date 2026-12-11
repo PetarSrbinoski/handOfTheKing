@@ -2,66 +2,43 @@
 
 from __future__ import annotations
 
+import math
+
 from .model import Hand
+from .poses import palm_center
 
 
 class RelativePointer:
-    """Accumulates index-tip motion as relative screen movement.
+    """Track the palm so finger motion alone doesn't move the cursor."""
 
-    Rebases to the current tip after each delivered delta, so a stationary
-    hand produces no movement. `rebase()` after any freeze (fist, scroll,
-    pause, tracking loss) prevents a jump when motion resumes.
-    """
-
-    def __init__(
-        self,
-        gain: float = 2.0,
-        deadzone: float = 0.005,
-        mirror_x: bool = True,
-        smooth_alpha: float = 0.5,
-    ) -> None:
+    def __init__(self, gain: float = 2.0, deadzone: float = 0.005) -> None:
         self.gain = gain
         self.deadzone = deadzone
-        self.mirror_x = mirror_x
-        self._alpha = smooth_alpha
         self._baseline: tuple[float, float] | None = None
         self._smooth: tuple[float, float] | None = None
         self._prev_raw: tuple[float, float] | None = None
 
     def rebase(self, hand: Hand | None) -> None:
-        tip = (hand.landmarks[8][0], hand.landmarks[8][1]) if hand else None
-        self._baseline = tip
-        self._smooth = tip
+        center = palm_center(hand.landmarks) if hand else None
+        self._baseline = self._smooth = self._prev_raw = center
 
     def delta(self, hand: Hand) -> tuple[float, float] | None:
-        """Movement since the last call, or None below deadzone/noise.
-
-        The tip is low-pass filtered first: raw landmark jitter (~1-2% of the
-        frame) otherwise crosses the deadzone and reads as random jumps.
-        """
-        raw = (hand.landmarks[8][0], hand.landmarks[8][1])
-        if self._smooth is None:
-            self._smooth = raw
-        elif raw == self._prev_raw:
-            # Stationary hand: snap smoother+baseline together, else the EMA
-            # convergence tail leaks a few phantom moves after every stop.
-            self._smooth = raw
-            self._baseline = raw
-            self._prev_raw = raw
+        center = palm_center(hand.landmarks)
+        if self._baseline is None or self._smooth is None:
+            self.rebase(hand)
             return None
-        else:
-            a = self._alpha
-            self._smooth = (a * raw[0] + (1 - a) * self._smooth[0], a * raw[1] + (1 - a) * self._smooth[1])
-        self._prev_raw = raw
-        tip = self._smooth
-        if self._baseline is None:
-            self._baseline = tip
+        if center == self._prev_raw:
+            return None  # don't emit filter tail on identical frames
+        self._prev_raw = center
+        x = (center[0] + self._smooth[0]) * 0.5
+        y = (center[1] + self._smooth[1]) * 0.5
+        self._smooth = x, y
+        dx, dy = x - self._baseline[0], y - self._baseline[1]
+        distance = math.hypot(dx, dy)
+        if distance <= self.deadzone:
             return None
-        dx = tip[0] - self._baseline[0]
-        dy = tip[1] - self._baseline[1]
-        if self.mirror_x:
-            dx = -dx
-        if max(abs(dx), abs(dy)) < self.deadzone:
-            return None  # baseline holds: slow motion accumulates, never drops
-        self._baseline = tip
-        return (dx * self.gain, dy * self.gain)
+        # Retain the deadzone offset instead of dumping it as a jump every few frames.
+        scale = 1 - self.deadzone / distance
+        dx, dy = dx * scale, dy * scale
+        self._baseline = self._baseline[0] + dx, self._baseline[1] + dy
+        return (-dx * self.gain, dy * self.gain)

@@ -7,7 +7,7 @@ from conftest import frame, make_hand, shift
 from gesture_control.app import CameraBridge
 from gesture_control.model import Hand, SessionState
 
-from gesture_control.sinks import RecordingInputSink, WheelAccumulator
+from gesture_control.sinks import RecordingInputSink, StepAccumulator
 
 from test_arming import armed_session, state_of
 from test_review03 import _factory
@@ -70,7 +70,7 @@ def test_read_failure_releases_held_button_even_if_teardown_fails() -> None:
 
 
 def test_wheel_accumulator_carries_fractions() -> None:
-    acc = WheelAccumulator()
+    acc = StepAccumulator()
     assert acc.add(0.4, 0.0) == (0, 0)  # below one step: nothing sent
     assert acc.add(0.6, 0.0) == (1, 0)  # fraction carried to a whole step
     assert acc.add(-2.5, 1.2) == (-2, 1)  # truncation toward zero, both axes
@@ -81,21 +81,14 @@ def test_wheel_accumulator_carries_fractions() -> None:
 def test_scroll_below_wheel_step_sends_nothing() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
-    t = 1.5
-    session.on_frames(frame(make_hand("scroll"), t=t))  # transition rebase
-    t += 0.1
     hand = make_hand("scroll")
-    for _ in range(3):  # tiny motion: 0.005*gain*40 = 0.4 wheel units
-        hand = shift(hand, 0.005, 0.0)
+    for t in (1.5, 1.6, 1.7):
         session.on_frames(frame(hand, t=t))
-        t += 0.1
     assert session.status().last_action != "scroll"
     assert session.status().last_suppressed_reason == "scroll below wheel step"
     assert session.status().last_scroll is None
-    hand = shift(hand, 0.05, 0.0)  # now a real step
-    session.on_frames(frame(hand, t=t))
-    assert session.status().last_scroll is not None
-    assert session.status().last_scroll != (0, 0)
+    session.on_frames(frame(hand, t=1.8))
+    assert session.status().last_scroll == (1, 0)
 
 
 def test_second_palm_does_not_clear_the_latch() -> None:

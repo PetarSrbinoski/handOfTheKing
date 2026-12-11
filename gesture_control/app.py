@@ -115,6 +115,7 @@ def main(camera_index: int = 0) -> int:
     )
 
     def tick() -> None:
+        started = bgr_time()
         try:
             bgr = bridge.read_bgr()
             hand_landmarks = None
@@ -136,8 +137,10 @@ def main(camera_index: int = 0) -> int:
             # Backend failures route through the same cleanup as a failed
             # read: held button released, camera error reported, loop alive.
             bridge.on_read_failure()
-        # shortcut: standby interval is a first trial, tune from ticket-04 power/latency measurements
-        view.root.after(100 if session.state is SessionState.STANDBY else 15, tick)
+        # Don't add a full delay on top of camera read, inference, and rendering.
+        elapsed_ms = int((bgr_time() - started) * 1000)
+        delay = max(1, 15 - elapsed_ms) if session.state is SessionState.ARMED else 100
+        view.root.after(delay, tick)
 
     view.root.after(15, tick)
     view.run_forever()

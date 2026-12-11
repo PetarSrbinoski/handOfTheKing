@@ -1,10 +1,14 @@
-"""Ticket 03: scroll pose scrolls both axes; fist freezes; recenter no-jump."""
+"""Held two-finger orientation scrolls; fist freezes; pointing rebases."""
 
 from __future__ import annotations
 
+import math
+
+import pytest
+
 from conftest import frame, make_hand, shift
 
-from gesture_control.model import SessionState
+from gesture_control.model import Hand, SessionState
 from gesture_control.sinks import RecordingInputSink
 
 from test_arming import armed_session, state_of
@@ -14,33 +18,61 @@ def _scrolls(sink: RecordingInputSink) -> list[tuple[float, float]]:
     return [(a[0], a[1]) for o, a in sink.ops if o == "scroll"]
 
 
-def test_scroll_pose_scrolls_both_axes_and_pointer_stays() -> None:
-    sink = RecordingInputSink()
-    session = armed_session(sink)
-    t = 1.5
-    session.on_frames(frame(make_hand("scroll"), t=t))  # transition rebase
-    t += 0.1
+def _aim(degrees: int) -> Hand:
     hand = make_hand("scroll")
-    for _ in range(4):  # diagonal motion
-        hand = shift(hand, 0.02, 0.02)
-        session.on_frames(frame(hand, t=t))
-        t += 0.1
-    scrolls = _scrolls(sink)
-    assert scrolls, "scroll pose with motion must scroll"
-    assert all(dy != 0 and dx != 0 for dy, dx in scrolls)
-    assert sink.moves() == [], "pointer must stay put while scrolling"
-    assert state_of(session) == SessionState.ARMED
+    x0, y0, _ = hand.landmarks[0]
+    angle = math.radians(degrees)
+    c, s = math.cos(angle), math.sin(angle)
+    landmarks = tuple(
+        (x0 + c * (x - x0) - s * (y - y0), y0 + s * (x - x0) + c * (y - y0), z)
+        for x, y, z in hand.landmarks
+    )
+    return Hand(landmarks, hand.handedness)
 
 
-def test_stationary_scroll_pose_is_noop() -> None:
+@pytest.mark.parametrize(("degrees", "wheel"), [(0, (1, 0)), (180, (-1, 0)), (90, (0, -1))])
+@pytest.mark.parametrize("fps", [15, 30])
+def test_held_scroll_direction_repeats_without_moving_pointer(
+    degrees: int, wheel: tuple[int, int], fps: int,
+) -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
-    t = 1.5
-    for _ in range(4):
-        session.on_frames(frame(make_hand("scroll"), t=t))
-        t += 0.1
-    assert _scrolls(sink) == []
+    hand = _aim(degrees)
+    for i in range(2 * fps + 1):
+        session.on_frames(frame(hand, t=1.5 + i / fps))
+    scrolls = _scrolls(sink)
+    assert 7 <= len(scrolls) <= 8  # four detents/sec for two seconds (rounding at the boundary)
+    assert all(steps == wheel for steps in scrolls)
+    assert sink.moves() == []
     assert state_of(session) == SessionState.ARMED
+
+
+def test_scroll_does_not_accumulate_time_during_loss_or_stall() -> None:
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    up = _aim(0)
+    session.on_frames(frame(up, t=1.5))
+    session.on_frames(frame(up, t=1.67))  # partial step
+    session.on_frames(frame(t=1.7))
+    session.on_frames(frame(up, t=1.95))  # reacquired within the loss timeout
+    assert _scrolls(sink) == []
+    session.on_frames(frame(up, t=3.0))  # stalled pipeline must not catch up
+    assert _scrolls(sink) == []
+    for i in range(1, 13):
+        session.on_frames(frame(up, t=3.0 + i / 30))
+    assert _scrolls(sink) == [(1, 0)]
+
+
+def test_scroll_reversal_discards_partial_step() -> None:
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    up, down = _aim(0), _aim(180)
+    for i in range(7):
+        session.on_frames(frame(up, t=1.5 + i / 30))
+    assert _scrolls(sink) == []
+    for i in range(10):
+        session.on_frames(frame(down, t=1.75 + i / 30))
+    assert _scrolls(sink) == [(-1, 0)]
 
 
 def test_fist_freezes_pointer_without_disarming() -> None:
@@ -87,15 +119,11 @@ def test_scroll_then_point_rebases_no_jump() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
     t = 1.5
-    session.on_frames(frame(make_hand("scroll"), t=t))
-    t += 0.1
-    hand = make_hand("scroll")
-    for _ in range(3):
-        hand = shift(hand, 0.02, 0.02)
-        session.on_frames(frame(hand, t=t))
-        t += 0.1
+    for _ in range(12):
+        session.on_frames(frame(make_hand("scroll"), t=t))
+        t += 1 / 30
     assert _scrolls(sink)
-    t += 0.1
+    count = len(_scrolls(sink))
     # Transition scroll -> point at a new position: first point frame inert.
     session.on_frames(frame(shift(make_hand("point"), 0.1, 0.05), t=t))
     t += 0.1
@@ -104,5 +132,5 @@ def test_scroll_then_point_rebases_no_jump() -> None:
     t += 0.1
     assert sink.moves() == []  # stationary at the new position
     session.on_frames(frame(shift(make_hand("point"), 0.15, 0.05), t=t))
-    t += 0.1
     assert sink.moves()
+    assert len(_scrolls(sink)) == count

@@ -45,9 +45,8 @@ class ControlSession:
         self._tracking = "none"
         self._ctrl_pos: tuple[float, float] | None = None
         self._pointer = RelativePointer(gain=self._cfg.pointer_gain, deadzone=self._cfg.pointer_deadzone)
-        self._scroll_pointer = RelativePointer(
-            gain=self._cfg.pointer_gain, deadzone=self._cfg.pointer_deadzone, mirror_x=False
-        )
+        self._scroll_at: float | None = None
+        self._scroll_direction = (0, 0)
         self._last_pose: str | None = None
         self._last_gesture: str | None = None
         self._last_action: str | None = None
@@ -74,8 +73,7 @@ class ControlSession:
         self._lost_since = None  # a pause must not carry a stale loss deadline
         self._ctrl_pos = None
         self._hold_wrist = None
-        self._last_scroll = None
-        self._sink.reset_scroll()
+        self._stop_scroll()
         return self._emit(Event(kind="paused"), Event(kind="camera_closed"))
 
     def resume(self, reopened: bool = True) -> list[Event]:
@@ -104,6 +102,7 @@ class ControlSession:
         if self._closed:
             return []
         self._release_held()
+        self._stop_scroll()
         self._closed = True
         self._state = SessionState.STANDBY
         self._controlling = None
@@ -176,12 +175,13 @@ class ControlSession:
             self._controlling = palm.handedness
             self._ctrl_pos = (palm.landmarks[0][0], palm.landmarks[0][1])  # wrist: pose-invariant
             self._pointer.rebase(palm)
-            self._scroll_pointer.rebase(palm)
             self._state = SessionState.ARMED
             return self._emit(Event(kind="armed"))
         return []
 
     def _armed_frames(self, f: HandFrame, hand: Hand | None) -> list[Event]:
+        if self._last_pose != "scroll" or self._pinch_held:
+            self._stop_scroll()
         if hand is None or hand.handedness != self._controlling:
             # Tracking loss or uncertain identity disarms; a re-shown hand
             # never auto-arms.
@@ -214,7 +214,6 @@ class ControlSession:
                 return self._emit(Event(kind="disarmed", reason="hand replaced"))
             self._lost_since = None
             self._pointer.rebase(hand)  # stale baseline: no jump on reacquire
-            self._scroll_pointer.rebase(hand)
             self._ctrl_pos = tip  # post-gap position accepted with fresh baselines
         elif self._ctrl_pos is not None and math.hypot(
             tip[0] - self._ctrl_pos[0], tip[1] - self._ctrl_pos[1]
@@ -224,12 +223,8 @@ class ControlSession:
             return self._emit(Event(kind="disarmed", reason="hand replaced"))
         else:
             self._ctrl_pos = tip
-        if self._last_pose in ("point", "pinch", "scroll") and self._prev_pose != self._last_pose:
+        if self._last_pose in ("point", "pinch") and self._prev_pose != self._last_pose:
             self._pointer.rebase(hand)  # pose change: first frame establishes baseline
-            self._scroll_pointer.rebase(hand)
-            if self._last_pose in ("point", "pinch"):  # leaving scroll: drop carry
-                self._last_scroll = None
-                self._sink.reset_scroll()
             if self._last_pose == "point":
                 self._last_gesture = "recenter"  # pointer baseline reset, debug-visible
         if self._last_pose in ("open_palm", "point", "scroll", "fist"):
@@ -279,19 +274,7 @@ class ControlSession:
                 return self._emit(Event(kind="action_sent", action="drag"))
             return []
         if self._last_pose == "scroll":
-            # Scroll pose drives the wheel only; the pointer stays put.
-            delta = self._scroll_pointer.delta(hand)
-            if delta is not None:
-                steps = self._sink.scroll(delta[1], delta[0])  # sink takes (dy, dx)
-                if steps == (0, 0):  # below one wheel step: nothing was sent
-                    self._last_suppressed = "scroll below wheel step"
-                    return []
-                self._last_scroll = steps
-                self._last_gesture = "scroll"
-                self._last_action = "scroll"
-                self._last_suppressed = None
-                return self._emit(Event(kind="action_sent", action="scroll"))
-            return []
+            return self._scroll(hand, f.timestamp)
         if self._last_pose == "point":
             delta = self._pointer.delta(hand)
             if delta is not None:
@@ -299,10 +282,38 @@ class ControlSession:
                 self._last_action = "move pointer"
                 self._last_suppressed = None
                 return self._emit(Event(kind="action_sent", action="move pointer"))
-        else:
-            self._pointer.rebase(hand)  # freeze: fist, pinch, ambiguous
-            self._scroll_pointer.rebase(hand)
-        return []
+        return []  # other poses freeze the cursor; pointing will rebase on return
+
+    def _scroll(self, hand: Hand, now: float) -> list[Event]:
+        direction = poses.scroll_direction(hand.landmarks)
+        if direction == (0, 0):
+            self._stop_scroll()
+            self._last_suppressed = "scroll direction unclear"
+            return []
+        if self._scroll_at is None or direction != self._scroll_direction:
+            self._stop_scroll()
+            self._scroll_at = now
+            self._scroll_direction = direction
+            self._last_suppressed = "scroll below wheel step"
+            return []
+        # Cap elapsed time so a stalled frame cannot send a burst of wheel steps.
+        detents = 4 * min(max(now - self._scroll_at, 0.0), 0.1)
+        self._scroll_at = now
+        steps = self._sink.scroll(direction[0] * detents, direction[1] * detents)
+        if steps == (0, 0):
+            self._last_suppressed = "scroll below wheel step"
+            return []
+        self._last_scroll = steps
+        self._last_gesture = "scroll"
+        self._last_action = "scroll"
+        self._last_suppressed = None
+        return self._emit(Event(kind="action_sent", action="scroll"))
+
+    def _stop_scroll(self) -> None:
+        if self._scroll_at is not None:
+            self._sink.reset_scroll()
+            self._scroll_at = None
+            self._last_scroll = None
 
     def _release_held(self) -> None:
         # Single choke point: every interruption path releases a held pinch.
@@ -318,7 +329,7 @@ class ControlSession:
         self._state = SessionState.STANDBY
         self._controlling = None
         self._pointer.rebase(None)
-        self._scroll_pointer.rebase(None)
+        self._stop_scroll()
         self._palm_since = None
         self._palm_hand = None
         self._palm_latched = latched
@@ -327,8 +338,6 @@ class ControlSession:
         self._lost_since = None
         self._pinch_entry_blocked = False
         self._ctrl_pos = None
-        self._last_scroll = None
-        self._sink.reset_scroll()
         self._last_suppressed = reason
 
     def _emit(self, *events: Event) -> list[Event]:

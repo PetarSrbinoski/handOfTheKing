@@ -12,7 +12,7 @@
 | 4 | Left-click or double-click | Tap thumb to index once for a click or twice quickly for a double-click. |
 | 5 | Drag, select, or resize | Hold the thumb–index pinch, move, and release. Grab a window edge with the same gesture to resize. |
 | 6 | Right-click | Tap thumb to middle finger once, with the index extended. |
-| 7 | Scroll | Hold the index and middle fingers together and move the hand up, down, left, or right. The pointer stays put. |
+| 7 | Scroll | Hold out the index and middle fingers and aim them up, down, left, or right. Scrolling repeats while you hold the angle; the pointer stays put. Curl the fingers to stop. |
 | 8 | Zoom | Start with the thumb, index, and middle fingertips spread, with the ring finger and pinky curled. Spread all three fingertips farther apart to zoom in; bring them closer together to zoom out. The pointer stays put. |
 
 ## Windows shortcuts

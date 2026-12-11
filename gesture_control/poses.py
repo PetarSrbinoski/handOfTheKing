@@ -10,7 +10,7 @@ from .model import Hand, Landmarks
 WRIST = 0
 THUMB_TIP = 4
 INDEX_MCP, INDEX_PIP, INDEX_TIP = 5, 6, 8
-MIDDLE_MCP = 9
+MIDDLE_MCP, MIDDLE_TIP = 9, 12
 RING_MCP, PINKY_MCP = 13, 17
 
 _FINGERS = {"index": (INDEX_TIP, INDEX_PIP), "middle": (12, 10), "ring": (16, 14), "pinky": (20, 18)}
@@ -53,9 +53,19 @@ def is_pointing(lms: Landmarks) -> bool:
 
 
 def is_scroll_pose(lms: Landmarks) -> bool:
-    return finger_extended(lms, INDEX_TIP, INDEX_PIP) and finger_extended(lms, 12, 10) and all(
+    return finger_extended(lms, INDEX_TIP, INDEX_PIP) and finger_extended(lms, MIDDLE_TIP, 10) and all(
         not finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name in ("ring", "pinky")
     )
+
+
+def scroll_direction(lms: Landmarks) -> tuple[int, int]:
+    """Screen-space (down, right) direction from the two extended fingers."""
+    i, m = lms[INDEX_TIP], lms[MIDDLE_TIP]
+    a, b = lms[INDEX_MCP], lms[MIDDLE_MCP]
+    x = -((i[0] - a[0]) + (m[0] - b[0]))  # mirror camera x like the pointer
+    y = (i[1] - a[1]) + (m[1] - b[1])
+    cutoff = 0.5 * math.hypot(x, y)  # suppress small off-axis tilts
+    return (int(y > cutoff) - int(y < -cutoff), int(x > cutoff) - int(x < -cutoff))
 
 
 def palm_center(lms: Landmarks) -> tuple[float, float]:
