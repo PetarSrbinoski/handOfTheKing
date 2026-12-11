@@ -98,6 +98,17 @@ def test_slow_steady_motion_is_not_batched_into_jumps() -> None:
     assert all(0 < -dx <= 0.003 for dx, _ in moves)
 
 
+@pytest.mark.parametrize("fps", [15, 30, 60])
+def test_slow_aiming_uses_lower_gain_at_different_frame_rates(fps: int) -> None:
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    point = make_hand("point")
+    for i in range(fps + 1):
+        session.on_frames(frame(shift(point, i * 0.036 / fps, 0), t=1.5 + i / fps))
+    travel = sum(-dx for dx, _ in sink.moves())
+    assert 0.024 < travel < 0.041  # less than half a tenth of the screen at fine-aim speed
+
+
 def test_finger_curl_does_not_move_pointer_during_pinch() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)

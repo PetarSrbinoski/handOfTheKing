@@ -51,7 +51,7 @@ class ControlSession:
         self._last_gesture: str | None = None
         self._last_action: str | None = None
         self._last_suppressed: str | None = None
-        self._last_scroll: tuple[int, int] | None = None  # signed wheel steps last sent
+        self._last_scroll: tuple[float, float] | None = None
         self._recent: list[Event] = []
 
     # -- manual controls ----------------------------------------------------
@@ -62,6 +62,7 @@ class ControlSession:
     def pause(self) -> list[Event]:
         if self._state is SessionState.PAUSED or self._closed:
             return []
+        self._sink.stop_motion()
         self._release_held()
         self._camera_open = False
         self._state = SessionState.PAUSED
@@ -89,7 +90,6 @@ class ControlSession:
     def on_camera_error(self) -> list[Event]:
         if self._closed:
             return []
-        self._release_held()
         self._camera_open = False
         self._disarm(reason="camera error")
         return self._emit(Event(kind="camera_error"))
@@ -101,6 +101,7 @@ class ControlSession:
     def shutdown(self) -> list[Event]:
         if self._closed:
             return []
+        self._sink.stop_motion()
         self._release_held()
         self._stop_scroll()
         self._closed = True
@@ -174,12 +175,14 @@ class ControlSession:
             self._latched_hand = palm.handedness
             self._controlling = palm.handedness
             self._ctrl_pos = (palm.landmarks[0][0], palm.landmarks[0][1])  # wrist: pose-invariant
-            self._pointer.rebase(palm)
+            self._pointer.rebase(palm, f.timestamp)
             self._state = SessionState.ARMED
             return self._emit(Event(kind="armed"))
         return []
 
     def _armed_frames(self, f: HandFrame, hand: Hand | None) -> list[Event]:
+        if self._last_pose != self._prev_pose:
+            self._sink.stop_motion()
         if self._last_pose != "scroll" or self._pinch_held:
             self._stop_scroll()
         if hand is None or hand.handedness != self._controlling:
@@ -213,7 +216,7 @@ class ControlSession:
                 self._disarm(reason="hand replaced")
                 return self._emit(Event(kind="disarmed", reason="hand replaced"))
             self._lost_since = None
-            self._pointer.rebase(hand)  # stale baseline: no jump on reacquire
+            self._pointer.rebase(hand, f.timestamp)  # stale baseline: no jump on reacquire
             self._ctrl_pos = tip  # post-gap position accepted with fresh baselines
         elif self._ctrl_pos is not None and math.hypot(
             tip[0] - self._ctrl_pos[0], tip[1] - self._ctrl_pos[1]
@@ -224,7 +227,7 @@ class ControlSession:
         else:
             self._ctrl_pos = tip
         if self._last_pose in ("point", "pinch") and self._prev_pose != self._last_pose:
-            self._pointer.rebase(hand)  # pose change: first frame establishes baseline
+            self._pointer.rebase(hand, f.timestamp)  # first frame establishes baseline
             if self._last_pose == "point":
                 self._last_gesture = "recenter"  # pointer baseline reset, debug-visible
         if self._last_pose in ("open_palm", "point", "scroll", "fist"):
@@ -266,16 +269,17 @@ class ControlSession:
                 self._last_action = "press"
                 self._last_suppressed = None
                 return self._emit(Event(kind="action_sent", action="press"))
-            return self._move_pointer(hand, "drag")
+            return self._move_pointer(hand, f.timestamp, "drag")
         if self._last_pose == "scroll":
             return self._scroll(hand, f.timestamp)
         if self._last_pose == "point":
-            return self._move_pointer(hand, "move pointer")
+            return self._move_pointer(hand, f.timestamp, "move pointer")
         return []  # other poses freeze the cursor; pointing will rebase on return
 
-    def _move_pointer(self, hand: Hand, action: str) -> list[Event]:
-        delta = self._pointer.delta(hand)
+    def _move_pointer(self, hand: Hand, now: float, action: str) -> list[Event]:
+        delta = self._pointer.delta(hand, now)
         if delta is None:
+            self._sink.stop_motion()
             return []
         if not self._sink.move(*delta):
             self._last_suppressed = "motion below one pixel"
@@ -331,6 +335,7 @@ class ControlSession:
     def _disarm(self, reason: str) -> None:
         controlling = self._controlling
         latched = reason == "palm hold"  # only a pose-preserving disarm latches
+        self._sink.stop_motion()
         self._release_held()
         self._state = SessionState.STANDBY
         self._controlling = None

@@ -85,19 +85,24 @@ class CameraBridge:
         # Running with a healthy camera: no-op, no spurious reopen event.
 
     def on_read_failure(self) -> None:
-        self.close()
-        if self._session.state is not SessionState.PAUSED:
-            self._session.on_camera_error()
+        try:
+            if self._session.state is not SessionState.PAUSED:
+                self._session.on_camera_error()
+        finally:
+            self.close()
 
     def on_quit(self) -> None:
-        self._session.shutdown()
-        self.close()
+        try:
+            self._session.shutdown()
+        finally:
+            self.close()
 
 
 def main(camera_index: int = 0) -> int:
     from .sinks import WindowsInputSink  # noqa: PLC0415
 
-    session = ControlSession(WindowsInputSink())
+    sink = WindowsInputSink()
+    session = ControlSession(sink)
     bridge = CameraBridge(session, camera_index)
     bridge.open()
     if not bridge.camera_ok and session.state is not SessionState.PAUSED:
@@ -117,12 +122,15 @@ def main(camera_index: int = 0) -> int:
     def tick() -> None:
         started = bgr_time()
         try:
+            sink.check_motion()
             bgr = bridge.read_bgr()
+            sink.check_motion()
             hand_landmarks = None
             if bgr is None and bridge.tracker is not None:
                 bridge.on_read_failure()
             elif bgr is not None and bridge.tracker is not None:
                 hf = bridge.tracker.process(bgr)
+                sink.check_motion()
                 if hf is not None:
                     # Select the hand the session would see BEFORE it mutates.
                     ctrl = session.status().controlling_hand
@@ -143,8 +151,13 @@ def main(camera_index: int = 0) -> int:
         view.root.after(delay, tick)
 
     view.root.after(15, tick)
-    view.run_forever()
-    bridge.close()
+    try:
+        view.run_forever()
+    finally:
+        try:
+            bridge.on_quit()
+        finally:
+            sink.close()
     return 0
 
 

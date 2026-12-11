@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from collections.abc import Callable
+from typing import Protocol, cast, runtime_checkable
+
+from .cursor import CursorMotion
 
 
 @runtime_checkable
 class InputSink(Protocol):
     def move(self, dx: float, dy: float) -> bool: ...  # true if movement was sent
+    def stop_motion(self) -> None: ...  # cancel any buffered pixel motion
     def press(self) -> None: ...
     def release(self) -> None: ...
     # Fractional detents in screen directions; returns sent steps in wheel directions.
-    def scroll(self, dy: float, dx: float) -> tuple[int, int]: ...
+    def scroll(self, dy: float, dx: float) -> tuple[float, float]: ...
     def reset_scroll(self, *, vertical: bool = True, horizontal: bool = True) -> None: ...
 
 
@@ -48,6 +52,9 @@ class RecordingInputSink:
         self.ops.append(("move", (dx, dy)))
         return True
 
+    def stop_motion(self) -> None:
+        pass  # this sink has no delayed motion
+
     def press(self) -> None:
         self.ops.append(("press", ()))
 
@@ -82,6 +89,7 @@ class WindowsInputSink:
 
         self._button = Button
         self._mouse = Controller()
+        self._cursor = CursorMotion(self._mouse.move)
         self._wheels = StepAccumulator()
         self._pixels = StepAccumulator()
         user32 = ctypes.windll.user32  # type: ignore[attr-defined]
@@ -90,23 +98,33 @@ class WindowsInputSink:
 
     def move(self, dx: float, dy: float) -> bool:
         x, y = self._pixels.add(dx * self._width, dy * self._height)
-        if not (x or y):
-            return False
-        self._mouse.move(x, y)
-        return True
+        return bool(x or y) and self._cursor.move(x, y)
+
+    def stop_motion(self) -> None:
+        self._cursor.cancel()
+        self._pixels.reset()
+
+    def check_motion(self) -> None:
+        self._cursor.check()
+
+    def close(self) -> None:
+        self._cursor.close()
 
     def press(self) -> None:
+        self.stop_motion()
         self._mouse.press(self._button.left)
 
     def release(self) -> None:
+        self.stop_motion()
         self._mouse.release(self._button.left)
 
-    def scroll(self, dy: float, dx: float) -> tuple[int, int]:
-        # pynput positive y scrolls up; session dy is "scroll down" positive.
-        # Fractional motion carries over until it makes whole wheel steps.
-        steps = self._wheels.add(-dy, dx)
-        if steps != (0, 0):
-            self._mouse.scroll(steps[1], steps[0])  # (horizontal, vertical)
+    def scroll(self, dy: float, dx: float) -> tuple[float, float]:
+        # Windows pynput multiplies by 120; eighth-detents are exactly 15 native units.
+        y, x = self._wheels.add(-dy * 8, dx * 8)
+        steps = (y / 8, x / 8)
+        if y or x:
+            scroll = cast(Callable[[float, float], None], self._mouse.scroll)
+            scroll(steps[1], steps[0])  # (horizontal, vertical)
         return steps
 
     def reset_scroll(self, *, vertical: bool = True, horizontal: bool = True) -> None:

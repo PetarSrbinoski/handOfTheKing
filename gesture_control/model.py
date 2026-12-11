@@ -50,5 +50,5 @@ class StatusReport:
     last_gesture: str | None = None
     last_action: str | None = None
     last_suppressed_reason: str | None = None
-    last_scroll: tuple[int, int] | None = None  # signed wheel steps (y, x) actually sent
+    last_scroll: tuple[float, float] | None = None  # signed detents (y, x) actually sent
     recent_events: list[Event] = field(default_factory=list)

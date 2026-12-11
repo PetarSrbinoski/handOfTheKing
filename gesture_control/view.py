@@ -108,7 +108,7 @@ class DebugView:
             ("action", report.last_action or "-"),
             (
                 "scroll",
-                f"{report.last_scroll[0]},{report.last_scroll[1]}" if report.last_scroll else "-",
+                f"{report.last_scroll[0]:g},{report.last_scroll[1]:g}" if report.last_scroll else "-",
             ),
             ("suppressed", report.last_suppressed_reason or "-"),
         ):
