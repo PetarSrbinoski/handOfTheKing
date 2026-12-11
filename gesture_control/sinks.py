@@ -7,12 +7,12 @@ from typing import Protocol, runtime_checkable
 
 @runtime_checkable
 class InputSink(Protocol):
-    def move(self, dx: float, dy: float) -> None: ...
+    def move(self, dx: float, dy: float) -> bool: ...  # true if movement was sent
     def press(self) -> None: ...
     def release(self) -> None: ...
     # Fractional detents in screen directions; returns sent steps in wheel directions.
     def scroll(self, dy: float, dx: float) -> tuple[int, int]: ...
-    def reset_scroll(self) -> None: ...
+    def reset_scroll(self, *, vertical: bool = True, horizontal: bool = True) -> None: ...
 
 
 class StepAccumulator:
@@ -30,8 +30,11 @@ class StepAccumulator:
             steps.append(step)
         return (steps[0], steps[1])
 
-    def reset(self) -> None:
-        self._frac = [0.0, 0.0]
+    def reset(self, first: bool = True, second: bool = True) -> None:
+        if first:
+            self._frac[0] = 0.0
+        if second:
+            self._frac[1] = 0.0
 
 
 class RecordingInputSink:
@@ -41,8 +44,9 @@ class RecordingInputSink:
         self.ops: list[tuple[str, tuple[float, ...]]] = []
         self._wheels = StepAccumulator()
 
-    def move(self, dx: float, dy: float) -> None:
+    def move(self, dx: float, dy: float) -> bool:
         self.ops.append(("move", (dx, dy)))
+        return True
 
     def press(self) -> None:
         self.ops.append(("press", ()))
@@ -56,8 +60,8 @@ class RecordingInputSink:
             self.ops.append(("scroll", steps))
         return steps
 
-    def reset_scroll(self) -> None:
-        self._wheels.reset()
+    def reset_scroll(self, *, vertical: bool = True, horizontal: bool = True) -> None:
+        self._wheels.reset(vertical, horizontal)
 
     # -- query helpers used by tests -------------------------------------
     def count(self, op: str) -> int:
@@ -84,10 +88,12 @@ class WindowsInputSink:
         self._width = user32.GetSystemMetrics(0)
         self._height = user32.GetSystemMetrics(1)
 
-    def move(self, dx: float, dy: float) -> None:
+    def move(self, dx: float, dy: float) -> bool:
         x, y = self._pixels.add(dx * self._width, dy * self._height)
-        if x or y:
-            self._mouse.move(x, y)
+        if not (x or y):
+            return False
+        self._mouse.move(x, y)
+        return True
 
     def press(self) -> None:
         self._mouse.press(self._button.left)
@@ -103,6 +109,5 @@ class WindowsInputSink:
             self._mouse.scroll(steps[1], steps[0])  # (horizontal, vertical)
         return steps
 
-    def reset_scroll(self) -> None:
-        # Interruption (disarm, pause, pose exit): drop any carried fraction.
-        self._wheels.reset()
+    def reset_scroll(self, *, vertical: bool = True, horizontal: bool = True) -> None:
+        self._wheels.reset(vertical, horizontal)

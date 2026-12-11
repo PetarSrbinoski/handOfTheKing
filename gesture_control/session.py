@@ -266,23 +266,23 @@ class ControlSession:
                 self._last_action = "press"
                 self._last_suppressed = None
                 return self._emit(Event(kind="action_sent", action="press"))
-            delta = self._pointer.delta(hand)
-            if delta is not None:
-                self._sink.move(*delta)
-                self._last_action = "drag"
-                self._last_suppressed = None
-                return self._emit(Event(kind="action_sent", action="drag"))
-            return []
+            return self._move_pointer(hand, "drag")
         if self._last_pose == "scroll":
             return self._scroll(hand, f.timestamp)
         if self._last_pose == "point":
-            delta = self._pointer.delta(hand)
-            if delta is not None:
-                self._sink.move(*delta)
-                self._last_action = "move pointer"
-                self._last_suppressed = None
-                return self._emit(Event(kind="action_sent", action="move pointer"))
+            return self._move_pointer(hand, "move pointer")
         return []  # other poses freeze the cursor; pointing will rebase on return
+
+    def _move_pointer(self, hand: Hand, action: str) -> list[Event]:
+        delta = self._pointer.delta(hand)
+        if delta is None:
+            return []
+        if not self._sink.move(*delta):
+            self._last_suppressed = "motion below one pixel"
+            return []
+        self._last_action = action
+        self._last_suppressed = None
+        return self._emit(Event(kind="action_sent", action=action))
 
     def _scroll(self, hand: Hand, now: float) -> list[Event]:
         direction = poses.scroll_direction(hand.landmarks)
@@ -290,8 +290,7 @@ class ControlSession:
             self._stop_scroll()
             self._last_suppressed = "scroll direction unclear"
             return []
-        if self._scroll_at is None or direction != self._scroll_direction:
-            self._stop_scroll()
+        if self._scroll_at is None:
             self._scroll_at = now
             self._scroll_direction = direction
             self._last_suppressed = "scroll below wheel step"
@@ -299,7 +298,14 @@ class ControlSession:
         # Cap elapsed time so a stalled frame cannot send a burst of wheel steps.
         detents = 4 * min(max(now - self._scroll_at, 0.0), 0.1)
         self._scroll_at = now
-        steps = self._sink.scroll(direction[0] * detents, direction[1] * detents)
+        dy, dx = direction
+        changed_y = dy != self._scroll_direction[0]
+        changed_x = dx != self._scroll_direction[1]
+        self._scroll_direction = direction
+        if changed_y or changed_x:
+            # Only restart the axis that changed; the other may still be held.
+            self._sink.reset_scroll(vertical=changed_y, horizontal=changed_x)
+        steps = self._sink.scroll(0 if changed_y else dy * detents, 0 if changed_x else dx * detents)
         if steps == (0, 0):
             self._last_suppressed = "scroll below wheel step"
             return []

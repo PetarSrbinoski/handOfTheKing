@@ -40,6 +40,22 @@ def test_pointing_moves_cursor_relatively_and_stationary_hand_is_steady() -> Non
     assert len(sink.ops) == before
 
 
+def test_cursor_does_not_continue_old_direction_after_a_stop() -> None:
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    point = make_hand("point")
+    stopped = shift(point, 0.02, 0)
+    session.on_frames(frame(point, t=1.5))
+    session.on_frames(frame(stopped, t=1.54))
+    assert sink.moves() and sink.moves()[-1][0] < 0
+    session.on_frames(frame(stopped, t=1.58))
+    count = len(sink.moves())
+    session.on_frames(frame(shift(point, 0.018, 0), t=1.62))
+    assert all(dx >= 0 for dx, _ in sink.moves()[count:])  # reverse or stay put
+    session.on_frames(frame(shift(point, -0.01, 0), t=1.66))
+    assert sink.moves()[-1][0] > 0  # mirrored x, follows deliberate reversal
+
+
 def test_unrelated_second_hand_cannot_take_over() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)

@@ -47,6 +47,17 @@ def test_held_scroll_direction_repeats_without_moving_pointer(
     assert state_of(session) == SessionState.ARMED
 
 
+def test_sideways_wobble_does_not_interrupt_vertical_scroll() -> None:
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    hands = _aim(29), _aim(31)  # straddles the horizontal cutoff
+    for i in range(61):
+        session.on_frames(frame(hands[i % 2], t=1.5 + i / 30))
+    steps = _scrolls(sink)
+    assert 7 <= len(steps) <= 8
+    assert all(step == (1, 0) for step in steps)
+
+
 def test_scroll_does_not_accumulate_time_during_loss_or_stall() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)

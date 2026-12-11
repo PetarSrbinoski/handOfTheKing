@@ -28,7 +28,13 @@ class RelativePointer:
             self.rebase(hand)
             return None
         if center == self._prev_raw:
-            return None  # don't emit filter tail on identical frames
+            # Drop the lag without emitting it or changing the deadzone offset.
+            self._baseline = (
+                center[0] + (self._baseline[0] - self._smooth[0]),
+                center[1] + (self._baseline[1] - self._smooth[1]),
+            )
+            self._smooth = center
+            return None
         self._prev_raw = center
         x = (center[0] + self._smooth[0]) * 0.5
         y = (center[1] + self._smooth[1]) * 0.5

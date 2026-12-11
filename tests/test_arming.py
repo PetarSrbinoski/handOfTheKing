@@ -9,7 +9,7 @@ from __future__ import annotations
 from conftest import frame, make_hand, shift
 
 from gesture_control.session import ControlSession, SessionConfig
-from gesture_control.sinks import RecordingInputSink
+from gesture_control.sinks import InputSink, RecordingInputSink
 from gesture_control.model import SessionState
 
 
@@ -17,7 +17,7 @@ def state_of(session: ControlSession) -> SessionState:
     return session.state
 
 
-def armed_session(sink: RecordingInputSink, config: SessionConfig | None = None) -> ControlSession:
+def armed_session(sink: InputSink, config: SessionConfig | None = None) -> ControlSession:
     session = ControlSession(sink, config)
     t = 0.0
     # A sustained open-palm hold arms control (initial trial: ~1 s).
