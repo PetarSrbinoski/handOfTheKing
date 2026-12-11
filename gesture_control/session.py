@@ -39,6 +39,7 @@ class ControlSession:
         self._hold_wrist: tuple[float, float] | None = None  # standby hold continuity
         self._palm_hand: str | None = None
         self._prev_pose: str | None = None
+        self._centered_fist = False  # one warp per fist entry; reset on pose change
         self._pinch_held = False
         self._pinch_entry_blocked = False  # set after a gap: no press without fresh entry
         self._lost_since: float | None = None
@@ -74,6 +75,7 @@ class ControlSession:
         self._lost_since = None  # a pause must not carry a stale loss deadline
         self._ctrl_pos = None
         self._hold_wrist = None
+        self._centered_fist = False
         self._stop_scroll()
         return self._emit(Event(kind="paused"), Event(kind="camera_closed"))
 
@@ -183,6 +185,7 @@ class ControlSession:
     def _armed_frames(self, f: HandFrame, hand: Hand | None) -> list[Event]:
         if self._last_pose != self._prev_pose:
             self._sink.stop_motion()
+            self._centered_fist = False  # a new pose entry may center once
         if self._last_pose != "scroll" or self._pinch_held:
             self._stop_scroll()
         if hand is None or hand.handedness != self._controlling:
@@ -274,7 +277,18 @@ class ControlSession:
             return self._scroll(hand, f.timestamp)
         if self._last_pose == "point":
             return self._move_pointer(hand, f.timestamp, "move pointer")
-        return []  # other poses freeze the cursor; pointing will rebase on return
+        if self._last_pose == "fist":
+            if not self._centered_fist:
+                # One warp per fist entry: a held pose must not repeat a command.
+                self._release_held()  # never warp with a button down
+                self._sink.center()
+                self._centered_fist = True
+                self._last_gesture = "recenter"
+                self._last_action = "center"
+                self._last_suppressed = None
+                return self._emit(Event(kind="action_sent", action="center"))
+            return []  # held fist keeps the cursor centered
+        return []  # other poses are inert; pointing rebases on return
 
     def _move_pointer(self, hand: Hand, now: float, action: str) -> list[Event]:
         delta = self._pointer.delta(hand, now)
@@ -349,6 +363,7 @@ class ControlSession:
         self._lost_since = None
         self._pinch_entry_blocked = False
         self._ctrl_pos = None
+        self._centered_fist = False
         self._last_suppressed = reason
 
     def _emit(self, *events: Event) -> list[Event]:

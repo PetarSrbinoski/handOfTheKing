@@ -17,6 +17,7 @@ class InputSink(Protocol):
     # Fractional detents in screen directions; returns sent steps in wheel directions.
     def scroll(self, dy: float, dx: float) -> tuple[float, float]: ...
     def reset_scroll(self, *, vertical: bool = True, horizontal: bool = True) -> None: ...
+    def center(self) -> None: ...  # warp the cursor to the screen center
 
 
 class StepAccumulator:
@@ -54,6 +55,9 @@ class RecordingInputSink:
 
     def stop_motion(self) -> None:
         pass  # this sink has no delayed motion
+
+    def center(self) -> None:
+        self.ops.append(("center", ()))
 
     def press(self) -> None:
         self.ops.append(("press", ()))
@@ -103,6 +107,10 @@ class WindowsInputSink:
     def stop_motion(self) -> None:
         self._cursor.cancel()
         self._pixels.reset()
+
+    def center(self) -> None:
+        self.stop_motion()  # buffered slices must not fight the warp
+        self._mouse.position = (self._width // 2, self._height // 2)
 
     def check_motion(self) -> None:
         self._cursor.check()

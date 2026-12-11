@@ -1,4 +1,4 @@
-"""Held two-finger orientation scrolls; fist freezes; pointing rebases."""
+"""Held two-finger orientation scrolls; fist centers the cursor; pointing rebases."""
 
 from __future__ import annotations
 
@@ -86,19 +86,34 @@ def test_scroll_reversal_discards_partial_step() -> None:
     assert _scrolls(sink) == [(-1, 0)]
 
 
-def test_fist_freezes_pointer_without_disarming() -> None:
+def test_fist_centers_cursor_once_without_disarming() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
     t = 1.5
     session.on_frames(frame(make_hand("point"), t=t))
     t += 0.1
     hand = make_hand("fist")
-    for _ in range(3):  # moving fist: freeze, no input, still armed
+    for _ in range(3):  # moving fist: one warp, no pointer motion, still armed
         hand = shift(hand, 0.03, 0.0)
         session.on_frames(frame(hand, t=t))
         t += 0.1
+    assert sink.count("center") == 1  # a held pose does not repeat the warp
     assert sink.moves() == [] and _scrolls(sink) == []
     assert state_of(session) == SessionState.ARMED
+
+
+def test_fist_releases_a_held_button_before_centering() -> None:
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    t = 1.5
+    session.on_frames(frame(make_hand("pinch"), t=t))  # press
+    t += 0.1
+    session.on_frames(frame(make_hand("fist"), t=t))  # gap 0.462: hysteresis releases
+    assert sink.count("release") == 1
+    t += 0.1
+    session.on_frames(frame(make_hand("fist"), t=t))  # next fist frame warps
+    assert sink.count("center") == 1
+    assert sink.count("press") == 1  # no extra click
 
 
 def test_return_from_fist_recents_without_jump() -> None:
@@ -108,11 +123,12 @@ def test_return_from_fist_recents_without_jump() -> None:
     session.on_frames(frame(make_hand("point"), t=t))
     t += 0.1
     fist = make_hand("fist")
-    for _ in range(3):  # hand travels while frozen
+    for _ in range(3):  # hand travels while the cursor is centered
         fist = shift(fist, 0.04, 0.02)
         session.on_frames(frame(fist, t=t))
         t += 0.1
-    moved = shift(fist, 0.05, 0.02)  # hand travels further while frozen
+    assert sink.count("center") == 1
+    moved = shift(fist, 0.05, 0.02)  # hand travels further; cursor stays centered
     session.on_frames(frame(moved, t=t))
     t += 0.1
     assert sink.moves() == []
