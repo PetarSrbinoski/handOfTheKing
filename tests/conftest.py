@@ -32,7 +32,7 @@ def make_hand(pose: str, handedness: str | None = "Right") -> Hand:
 
     Poses: open_palm (four fingers extended), fist (all four curled),
     point (index only), scroll (index+middle), pinch (thumb-index tips
-    together, other fingers curled).
+    together, other fingers curled), pinky (pinky only).
     """
     fingers_index: list[tuple[float, float]] | None = None
     if pose == "open_palm":
@@ -41,6 +41,9 @@ def make_hand(pose: str, handedness: str | None = "Right") -> Hand:
     elif pose == "fist":
         fingers = {n: False for n in _MCP_X}
         # Thumb tip stays clear of the curled index tip: a fist is not a pinch.
+        thumb = [(0.44, 0.82), (0.41, 0.79), (0.38, 0.76), (0.35, 0.73)]
+    elif pose == "pinky":
+        fingers = {"index": False, "middle": False, "ring": False, "pinky": True}
         thumb = [(0.44, 0.82), (0.41, 0.79), (0.38, 0.76), (0.35, 0.73)]
     elif pose == "point":
         fingers = {"index": True, "middle": False, "ring": False, "pinky": False}

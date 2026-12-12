@@ -39,7 +39,7 @@ class ControlSession:
         self._hold_wrist: tuple[float, float] | None = None  # standby hold continuity
         self._palm_hand: str | None = None
         self._prev_pose: str | None = None
-        self._centered_fist = False  # one warp per fist entry; reset on pose change
+        self._centered_pinky = False  # one warp per pinky entry; reset on pose change
         self._pinch_held = False
         self._pinch_entry_blocked = False  # set after a gap: no press without fresh entry
         self._lost_since: float | None = None
@@ -75,7 +75,7 @@ class ControlSession:
         self._lost_since = None  # a pause must not carry a stale loss deadline
         self._ctrl_pos = None
         self._hold_wrist = None
-        self._centered_fist = False
+        self._centered_pinky = False
         self._stop_scroll()
         return self._emit(Event(kind="paused"), Event(kind="camera_closed"))
 
@@ -139,7 +139,7 @@ class ControlSession:
         # sole palm in the frame, regardless of detection order.
         palm = poses.standby_hand(f.hands)
         if palm is None:
-            if hand is not None and self._last_pose in ("point", "pinch", "scroll", "fist"):
+            if hand is not None and self._last_pose in ("point", "pinch", "scroll", "fist", "pinky"):
                 self._last_suppressed = "not armed"
             self._palm_since = None
             self._palm_hand = None
@@ -185,7 +185,7 @@ class ControlSession:
     def _armed_frames(self, f: HandFrame, hand: Hand | None) -> list[Event]:
         if self._last_pose != self._prev_pose:
             self._sink.stop_motion()
-            self._centered_fist = False  # a new pose entry may center once
+            self._centered_pinky = False  # a new pose entry may center once
         if self._last_pose != "scroll" or self._pinch_held:
             self._stop_scroll()
         if hand is None or hand.handedness != self._controlling:
@@ -233,7 +233,7 @@ class ControlSession:
             self._pointer.rebase(hand, f.timestamp)  # first frame establishes baseline
             if self._last_pose == "point":
                 self._last_gesture = "recenter"  # pointer baseline reset, debug-visible
-        if self._last_pose in ("open_palm", "point", "scroll", "fist"):
+        if self._last_pose in ("open_palm", "point", "scroll", "fist", "pinky"):
             # A verified non-pinch pose opens fresh pinch entry again.
             self._pinch_entry_blocked = False
         if (
@@ -277,17 +277,17 @@ class ControlSession:
             return self._scroll(hand, f.timestamp)
         if self._last_pose == "point":
             return self._move_pointer(hand, f.timestamp, "move pointer")
-        if self._last_pose == "fist":
-            if not self._centered_fist:
-                # One warp per fist entry: a held pose must not repeat a command.
+        if self._last_pose == "pinky":
+            if not self._centered_pinky:
+                # One warp per pinky entry: a held pose must not repeat a command.
                 self._release_held()  # never warp with a button down
                 self._sink.center()
-                self._centered_fist = True
+                self._centered_pinky = True
                 self._last_gesture = "recenter"
                 self._last_action = "center"
                 self._last_suppressed = None
                 return self._emit(Event(kind="action_sent", action="center"))
-            return []  # held fist keeps the cursor centered
+            return []  # held pinky keeps the cursor centered
         return []  # other poses are inert; pointing rebases on return
 
     def _move_pointer(self, hand: Hand, now: float, action: str) -> list[Event]:
@@ -363,7 +363,7 @@ class ControlSession:
         self._lost_since = None
         self._pinch_entry_blocked = False
         self._ctrl_pos = None
-        self._centered_fist = False
+        self._centered_pinky = False
         self._last_suppressed = reason
 
     def _emit(self, *events: Event) -> list[Event]:

@@ -46,6 +46,12 @@ def is_fist(lms: Landmarks) -> bool:
     return all_fingers_curled(lms)
 
 
+def is_pinky_up(lms: Landmarks) -> bool:
+    return finger_extended(lms, 20, 18) and all(
+        not finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name != "pinky"
+    )
+
+
 def is_pointing(lms: Landmarks) -> bool:
     return finger_extended(lms, INDEX_TIP, INDEX_PIP) and all(
         not finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name != "index"
@@ -89,6 +95,8 @@ def classify(lms: Landmarks) -> str:
         return "open_palm"
     if is_pinch(lms):  # before fist: a pinch curls the index toward the thumb
         return "pinch"
+    if is_pinky_up(lms):
+        return "pinky"
     if is_fist(lms):
         return "fist"
     if is_pointing(lms):
