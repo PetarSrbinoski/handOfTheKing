@@ -14,6 +14,9 @@ class InputSink(Protocol):
     def stop_motion(self) -> None: ...  # cancel any buffered pixel motion
     def press(self) -> None: ...
     def release(self) -> None: ...
+    def right_click(self) -> None: ...  # context-menu click, no pointer motion
+    # Zoom notch: +1 = in (spread), -1 = out; sent as Ctrl+wheel like a touchpad pinch.
+    def zoom(self, direction: int) -> None: ...
     # Fractional detents in screen directions; returns sent steps in wheel directions.
     def scroll(self, dy: float, dx: float) -> tuple[float, float]: ...
     def reset_scroll(self, *, vertical: bool = True, horizontal: bool = True) -> None: ...
@@ -65,6 +68,12 @@ class RecordingInputSink:
     def release(self) -> None:
         self.ops.append(("release", ()))
 
+    def right_click(self) -> None:
+        self.ops.append(("right_click", ()))
+
+    def zoom(self, direction: int) -> None:
+        self.ops.append(("zoom", (direction,)))
+
     def scroll(self, dy: float, dx: float) -> tuple[int, int]:
         steps = self._wheels.add(-dy, dx)
         if steps != (0, 0):
@@ -89,10 +98,13 @@ class WindowsInputSink:
     def __init__(self) -> None:
         import ctypes
 
+        from pynput.keyboard import Controller as KeyboardController, Key
         from pynput.mouse import Button, Controller
 
         self._button = Button
         self._mouse = Controller()
+        self._kb = KeyboardController()
+        self._ctrl_key = Key.ctrl
         self._cursor = CursorMotion(self._mouse.move)
         self._wheels = StepAccumulator()
         self._pixels = StepAccumulator()
@@ -125,6 +137,19 @@ class WindowsInputSink:
     def release(self) -> None:
         self.stop_motion()
         self._mouse.release(self._button.left)
+
+    def right_click(self) -> None:
+        self.stop_motion()
+        self._mouse.press(self._button.right)
+        self._mouse.release(self._button.right)
+
+    def zoom(self, direction: int) -> None:
+        # Ctrl+wheel: the zoom channel a physical touchpad pinch sends.
+        self._kb.press(self._ctrl_key)
+        try:
+            self._mouse.scroll(0, direction)  # pynput: (horizontal, vertical); +vertical = up = in
+        finally:
+            self._kb.release(self._ctrl_key)
 
     def scroll(self, dy: float, dx: float) -> tuple[float, float]:
         # Windows pynput multiplies by 120; eighth-detents are exactly 15 native units.

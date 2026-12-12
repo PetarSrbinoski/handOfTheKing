@@ -19,6 +19,9 @@ PINCH_RATIO = 0.3
 PINCH_RELEASE_RATIO = 0.36  # hysteresis: gap between the two thresholds keeps the current state
 EXTENDED_RATIO = 1.15  # tip-vs-pip distance from wrist, beyond this = extended
 CURLLED_RATIO = 0.95  # below this = curled
+SPREAD_RATIO = 0.45  # zoom entry: every thumb/index/middle tip pair farther than this
+ZOOM_RELEASE_RATIO = 0.36  # zoom hold band: tips this close end the spread pose
+THUMB_OUT_RATIO = 1.0  # thumb tip farther than this from the palm center = spread
 
 
 def _dist(a: tuple[float, ...], b: tuple[float, ...]) -> float:
@@ -89,10 +92,54 @@ def is_pinch(lms: Landmarks) -> bool:
     return pinch_gap(lms) < PINCH_RATIO
 
 
+def thumb_middle_gap(lms: Landmarks) -> float:
+    return _dist(lms[THUMB_TIP], lms[MIDDLE_TIP]) / max(hand_scale(lms), 1e-9)
+
+
+def is_right_click_pose(lms: Landmarks) -> bool:
+    """Index extended, thumb tapped onto the middle tip, ring+pinky curled."""
+    return (
+        finger_extended(lms, INDEX_TIP, INDEX_PIP)
+        and thumb_middle_gap(lms) < PINCH_RATIO
+        and all(
+            not finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name in ("ring", "pinky")
+        )
+    )
+
+
+def _tip_pair_distances(lms: Landmarks) -> list[float]:
+    scale = max(hand_scale(lms), 1e-9)
+    tips = (THUMB_TIP, INDEX_TIP, MIDDLE_TIP)
+    return [_dist(lms[tips[a]], lms[tips[b]]) / scale for a, b in ((0, 1), (0, 2), (1, 2))]
+
+
+def min_tip_spread(lms: Landmarks) -> float:
+    """Closest thumb/index/middle tip pair, in hand scales: the spread discriminator."""
+    return min(_tip_pair_distances(lms))
+
+
+def mean_tip_spread(lms: Landmarks) -> float:
+    """Mean pairwise tip distance, in hand scales: grows as the hand spreads, the zoom signal."""
+    pairs = _tip_pair_distances(lms)
+    return sum(pairs) / len(pairs)
+
+
+def is_zoom_pose(lms: Landmarks) -> bool:
+    """Index+middle extended, ring+pinky curled, thumb out and all tips spread apart."""
+    if not (finger_extended(lms, INDEX_TIP, INDEX_PIP) and finger_extended(lms, MIDDLE_TIP, 10)):
+        return False
+    if any(finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name in ("ring", "pinky")):
+        return False
+    thumb_out = _dist(lms[THUMB_TIP], palm_center(lms)) / max(hand_scale(lms), 1e-9) > THUMB_OUT_RATIO
+    return thumb_out and min_tip_spread(lms) > SPREAD_RATIO
+
+
 def classify(lms: Landmarks) -> str:
     """Pose label for status/debug; precedence keeps ambiguous poses inert."""
     if is_open_palm(lms):
         return "open_palm"
+    if is_right_click_pose(lms):  # before pinch/scroll: the thumb taps the middle finger
+        return "right_click"
     if is_pinch(lms):  # before fist: a pinch curls the index toward the thumb
         return "pinch"
     if is_pinky_up(lms):
@@ -101,6 +148,8 @@ def classify(lms: Landmarks) -> str:
         return "fist"
     if is_pointing(lms):
         return "point"
+    if is_zoom_pose(lms):  # before scroll: the spread thumb separates the two
+        return "zoom"
     if is_scroll_pose(lms):
         return "scroll"
     return "ambiguous"
