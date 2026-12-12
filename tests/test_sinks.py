@@ -21,8 +21,14 @@ from test_arming import armed_session
 @pytest.fixture
 def mouse(monkeypatch: pytest.MonkeyPatch) -> Mock:
     mouse = Mock()
-    button = SimpleNamespace(left=object())
+    button = SimpleNamespace(left=object(), right=object())
     monkeypatch.setitem(sys.modules, "pynput.mouse", SimpleNamespace(Button=button, Controller=lambda: mouse))
+    keyboard = Mock()
+    monkeypatch.setitem(
+        sys.modules,
+        "pynput.keyboard",
+        SimpleNamespace(Key=SimpleNamespace(ctrl=object()), Controller=lambda: keyboard),
+    )
     user32 = SimpleNamespace(GetSystemMetrics=lambda i: (1000, 500)[i])
     monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=user32), raising=False)
     return mouse

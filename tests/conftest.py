@@ -32,9 +32,12 @@ def make_hand(pose: str, handedness: str | None = "Right") -> Hand:
 
     Poses: open_palm (four fingers extended), fist (all four curled),
     point (index only), scroll (index+middle), pinch (thumb-index tips
-    together, other fingers curled), pinky (pinky only).
+    together, other fingers curled), pinky (pinky only), right_click (index
+    extended, thumb taps the middle tip), zoom (index+middle spread, thumb
+    out), scroll_open_thumb (scroll with the thumb spread out, not zoom).
     """
     fingers_index: list[tuple[float, float]] | None = None
+    custom: dict[str, list[tuple[float, float]]] = {}
     if pose == "open_palm":
         fingers = {n: True for n in _MCP_X}
         thumb = _THUMB
@@ -51,6 +54,17 @@ def make_hand(pose: str, handedness: str | None = "Right") -> Hand:
     elif pose == "scroll":
         fingers = {"index": True, "middle": True, "ring": False, "pinky": False}
         thumb = [(0.44, 0.82), (0.41, 0.77), (0.40, 0.74), (0.40, 0.72)]
+    elif pose == "right_click":
+        fingers = {"index": True, "middle": True, "ring": False, "pinky": False}
+        # Thumb tip lands on the extended middle tip; index stays extended.
+        thumb = [(0.44, 0.82), (0.455, 0.72), (0.47, 0.60), (0.485, 0.465)]
+    elif pose == "zoom":
+        fingers = {"index": True, "middle": False, "ring": False, "pinky": False}
+        thumb = [(0.44, 0.82), (0.42, 0.72), (0.38, 0.62), (0.35, 0.52)]  # spread out
+        custom["middle"] = [(0.47, 0.70), (0.49, 0.62), (0.51, 0.545), (0.53, 0.47)]
+    elif pose == "scroll_open_thumb":
+        fingers = {"index": True, "middle": True, "ring": False, "pinky": False}
+        thumb = [(0.44, 0.82), (0.40, 0.76), (0.36, 0.66), (0.32, 0.56)]  # out, tips close
     elif pose == "pinch":
         fingers = {"index": False, "middle": False, "ring": False, "pinky": False}
         # Index curls back toward the thumb; tips meet outside the palm.
@@ -66,7 +80,8 @@ def make_hand(pose: str, handedness: str | None = "Right") -> Hand:
     else:
         landmarks += [(x, y, 0.0) for (x, y) in _finger("index", fingers["index"])]
     for name in ("middle", "ring", "pinky"):
-        landmarks += [(x, y, 0.0) for (x, y) in _finger(name, fingers[name])]
+        points = custom.get(name) or _finger(name, fingers[name])
+        landmarks += [(x, y, 0.0) for (x, y) in points]
     assert len(landmarks) == 21
     return Hand(landmarks=tuple(landmarks), handedness=handedness)
 
