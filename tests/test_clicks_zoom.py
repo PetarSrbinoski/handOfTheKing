@@ -29,9 +29,9 @@ def _spread_unit() -> tuple[float, float]:
     """Unit vector from the index tip through the thumb tip: outward spread."""
     hand = make_hand("zoom")
     tx, ty = hand.landmarks[THUMB_TIP][:2]
-    ix, iy = hand.landmarks[8][:2]
-    d = math.hypot(tx - ix, ty - iy)
-    return ((tx - ix) / d, (ty - iy) / d)
+    sx, sy = hand.landmarks[8][:2]  # vector start: the index tip
+    d = math.hypot(tx - sx, ty - sy)
+    return ((tx - sx) / d, (ty - sy) / d)
 
 
 def _zoom_hand(offset: float) -> Hand:
@@ -150,6 +150,22 @@ def test_right_click_pose_fires_once_without_a_primary_press() -> None:
     assert sink.count("right_click") == 1
     assert sink.count("press") == 0
     assert session.status().last_pose == "right_click"
+    assert session.status().last_gesture == "right_click"
+
+
+def test_pinch_held_into_right_click_releases_before_firing() -> None:
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    t = 1.5
+    session.on_frames(frame(make_hand("pinch"), t=t))  # primary press
+    t += 0.1
+    assert sink.count("press") == 1
+    session.on_frames(frame(make_hand("right_click"), t=t))  # thumb stays on the middle: gap alone would not release
+    t += 0.1
+    session.on_frames(frame(make_hand("right_click"), t=t))
+    ops = [o for o, _ in sink.ops]
+    assert "release" in ops and "right_click" in ops
+    assert ops.index("release") < ops.index("right_click")  # no drag carries into the context menu
     assert session.status().last_gesture == "right_click"
 
 

@@ -251,9 +251,9 @@ class ControlSession:
         if self._last_pose in ("open_palm", "point", "scroll", "fist", "pinky", "right_click", "zoom"):
             # A verified non-pinch pose opens fresh pinch entry again.
             self._pinch_entry_blocked = False
-        if (
-            self._pinch_held
-            and poses.pinch_gap(hand.landmarks) > poses.PINCH_RELEASE_RATIO
+        if self._pinch_held and (
+            self._last_pose == "right_click"  # gesture changed: the thumb stays near the middle, so the gap alone cannot release
+            or poses.pinch_gap(hand.landmarks) > poses.PINCH_RELEASE_RATIO
         ):
             # Hysteresis band keeps a jittery gap from releasing and re-pressing.
             self._pinch_held = False
