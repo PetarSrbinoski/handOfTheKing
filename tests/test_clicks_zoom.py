@@ -300,6 +300,22 @@ def test_zoom_held_pose_never_moves_the_pointer_or_scrolls() -> None:
     assert sink.count("press") == 0
 
 
+def test_leaving_zoom_pose_never_notches_on_neutral_spread() -> None:
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    t = 1.5
+    scale = hand_scale(make_hand("zoom"))
+    session.on_frames(frame(make_hand("zoom"), t=t))  # entry sets the baseline
+    t += 0.1
+    session.on_frames(frame(_zoom_hand(0.3 * scale), t=t))  # past one step: notch
+    t += 0.1
+    assert sink.count("zoom") == 1
+    for _ in range(3):  # hand relaxes to a neutral pointing pose
+        session.on_frames(frame(make_hand("point"), t=t))
+        t += 0.1
+    assert sink.count("zoom") == 1  # neutral spread must not notch
+
+
 def test_open_thumb_scroll_is_not_zoom() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)

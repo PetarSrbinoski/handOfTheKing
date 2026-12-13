@@ -20,7 +20,6 @@ PINCH_RELEASE_RATIO = 0.36  # hysteresis: gap between the two thresholds keeps t
 EXTENDED_RATIO = 1.15  # tip-vs-pip distance from wrist, beyond this = extended
 CURLLED_RATIO = 0.95  # below this = curled
 SPREAD_RATIO = 0.45  # zoom entry: every thumb/index/middle tip pair farther than this
-ZOOM_RELEASE_RATIO = 0.36  # zoom hold band: tips this close end the spread pose
 THUMB_OUT_RATIO = 1.0  # thumb tip farther than this from the palm center = spread
 
 

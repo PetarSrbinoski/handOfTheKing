@@ -200,6 +200,10 @@ class ControlSession:
             self._centered_pinky = False  # a new pose entry may center once
         if self._last_pose != "right_click":
             self._right_engaged = False
+        if self._last_pose != "zoom":
+            # Leaving the pose ends zoom: a neutral hand's spread must not notch.
+            self._zoom_baseline = None
+            self._zoom_dir = 0
         if self._last_pose != "scroll" or self._pinch_held:
             self._stop_scroll()
         if hand is None or hand.handedness != self._controlling:
@@ -297,8 +301,7 @@ class ControlSession:
             return self._move_pointer(hand, f.timestamp, "drag")
         if self._last_pose == "right_click":
             return self._right_click()
-        if self._last_pose == "zoom" or self._zoom_baseline is not None:
-            # The spread pose owns the hand; the hold band keeps it through contraction.
+        if self._last_pose == "zoom":
             return self._zoom(hand.landmarks)
         if self._last_pose == "scroll":
             return self._scroll(hand, f.timestamp)
@@ -332,12 +335,6 @@ class ControlSession:
             self._zoom_baseline = poses.mean_tip_spread(lms)
             self._zoom_dir = 0
             self._last_suppressed = "zoom below step"
-            return []
-        if poses.min_tip_spread(lms) <= poses.ZOOM_RELEASE_RATIO:
-            # Tips came together: the spread pose is over; a fresh spread re-enters.
-            self._zoom_baseline = None
-            self._zoom_dir = 0
-            self._last_suppressed = "zoom released"
             return []
         spread = poses.mean_tip_spread(lms)
         delta = spread - self._zoom_baseline
