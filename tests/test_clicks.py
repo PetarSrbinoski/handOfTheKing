@@ -1,4 +1,4 @@
-"""Tickets 05+06: double-click, right-click, and zoom, as complete sessions.
+"""Ticket 05: double-click and right-click, as complete sessions.
 
 Seam: ControlSession.on_frames (synthetic frames in) and the InputSink the
 session drives (effects out), per the spec's single test boundary.
@@ -6,7 +6,6 @@ session drives (effects out), per the spec's single test boundary.
 
 from __future__ import annotations
 
-import math
 import sys
 import ctypes
 from types import SimpleNamespace
@@ -14,34 +13,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from conftest import frame, hand_scale, make_hand, shift
+from conftest import frame, make_hand, shift
 
-from gesture_control.model import Hand
 from gesture_control.session import ControlSession, SessionConfig
 from gesture_control.sinks import RecordingInputSink, WindowsInputSink
 
 from test_arming import armed_session
-
-THUMB_TIP = 4  # landmark index; the zoom tests move only this tip
-
-
-def _spread_unit() -> tuple[float, float]:
-    """Unit vector from the index tip through the thumb tip: outward spread."""
-    hand = make_hand("zoom")
-    tx, ty = hand.landmarks[THUMB_TIP][:2]
-    sx, sy = hand.landmarks[8][:2]  # vector start: the index tip
-    d = math.hypot(tx - sx, ty - sy)
-    return ((tx - sx) / d, (ty - sy) / d)
-
-
-def _zoom_hand(offset: float) -> Hand:
-    """Zoom hand with the thumb tip pushed outward by offset (normalized units)."""
-    hand = make_hand("zoom")
-    pts = list(hand.landmarks)
-    ux, uy = _spread_unit()
-    x, y, z = pts[THUMB_TIP]
-    pts[THUMB_TIP] = (x + ux * offset, y + uy * offset, z)
-    return Hand(landmarks=tuple(pts), handedness="Right")
 
 
 # -- double-click -------------------------------------------------------------
@@ -218,159 +195,28 @@ def test_right_click_after_a_pinch_releases_the_pinch_first() -> None:
     assert order.index("release") < order.index("right_click")
 
 
-# -- zoom ----------------------------------------------------------------------
-
-
-def test_zoom_entry_is_recognized_and_below_step_is_silent() -> None:
-    sink = RecordingInputSink()
-    session = armed_session(sink)
-    t = 1.5
-    session.on_frames(frame(make_hand("zoom"), t=t))
-    t += 0.1
-    assert session.status().last_pose == "zoom"
-    scale = hand_scale(make_hand("zoom"))
-    ux, uy = _spread_unit()
-    session.on_frames(frame(_zoom_hand(0.1 * scale), t=t))  # small wiggle
-    t += 0.1
-    assert sink.count("zoom") == 0
-    assert sink.moves() == []
-    assert session.status().last_suppressed_reason == "zoom below step"
-
-
-@pytest.mark.parametrize("fps", [15, 30, 60])
-def test_zoom_in_notch_count_is_fps_independent(fps: int) -> None:
-    sink = RecordingInputSink()
-    session = armed_session(sink)
-    t = 1.5
-    session.on_frames(frame(make_hand("zoom"), t=t))  # entry sets the baseline
-    t += 1.0 / fps
-    total = 0.615 * hand_scale(make_hand("zoom"))  # one continuous spread over ~1 s
-    ux, uy = _spread_unit()
-    for i in range(fps):
-        session.on_frames(frame(_zoom_hand(total * (i + 1) / fps), t=t))
-        t += 1.0 / fps
-    zooms = [a[0] for o, a in sink.ops if o == "zoom"]
-    assert zooms, "spread past the step must notch"
-    assert set(zooms) == {1}  # every notch is "in"
-    assert len(zooms) == 2  # 0.615 of spread at 0.15 per notch, whatever the fps
-
-def test_zoom_out_notches_with_direction_minus_one() -> None:
-    sink = RecordingInputSink()
-    session = armed_session(sink)
-    t = 1.5
-    scale = hand_scale(make_hand("zoom"))
-    ux, uy = _spread_unit()
-    session.on_frames(frame(_zoom_hand(0.3 * scale), t=t))  # wide entry
-    t += 0.1
-    total = 0.5 * scale  # pull back in, through the release band's upper range
-    for i in range(10):
-        session.on_frames(frame(_zoom_hand(0.3 * scale - total * (i + 1) / 10), t=t))
-        t += 0.1
-    zooms = [a[0] for o, a in sink.ops if o == "zoom"]
-    assert zooms and set(zooms) == {-1}
-
-
-def test_zoom_reversal_discards_partial_progress() -> None:
-    sink = RecordingInputSink()
-    session = armed_session(sink)
-    t = 1.5
-    scale = hand_scale(make_hand("zoom"))
-    session.on_frames(frame(make_hand("zoom"), t=t))  # baseline
-    t += 0.1
-    session.on_frames(frame(_zoom_hand(0.3 * scale), t=t))  # past one step in
-    t += 0.1
-    assert sink.count("zoom") == 1
-    session.on_frames(frame(_zoom_hand(0.1 * scale), t=t))  # back below the notched anchor
-    t += 0.1
-    assert sink.count("zoom") == 1  # reversal re-anchors, no notch
-    assert session.status().last_suppressed_reason == "zoom direction changed"
-
-
-def test_zoom_held_pose_never_moves_the_pointer_or_scrolls() -> None:
-    sink = RecordingInputSink()
-    session = armed_session(sink)
-    t = 1.5
-    hand = make_hand("zoom")
-    for _ in range(4):  # translated, spread unchanged: silent, frozen pointer
-        session.on_frames(frame(shift(hand, 0.02, 0.0), t=t))
-        t += 0.1
-    assert sink.moves() == []
-    assert sink.count("zoom") == 0
-    assert sink.count("scroll") == 0
-    assert sink.count("press") == 0
-
-
-def test_leaving_zoom_pose_never_notches_on_neutral_spread() -> None:
-    sink = RecordingInputSink()
-    session = armed_session(sink)
-    t = 1.5
-    scale = hand_scale(make_hand("zoom"))
-    session.on_frames(frame(make_hand("zoom"), t=t))  # entry sets the baseline
-    t += 0.1
-    session.on_frames(frame(_zoom_hand(0.3 * scale), t=t))  # past one step: notch
-    t += 0.1
-    assert sink.count("zoom") == 1
-    for _ in range(3):  # hand relaxes to a neutral pointing pose
-        session.on_frames(frame(make_hand("point"), t=t))
-        t += 0.1
-    assert sink.count("zoom") == 1  # neutral spread must not notch
-
-
-def test_open_thumb_scroll_is_not_zoom() -> None:
-    sink = RecordingInputSink()
-    session = armed_session(sink)
-    t = 1.5
-    for _ in range(4):
-        session.on_frames(frame(make_hand("scroll_open_thumb"), t=t))
-        t += 0.1
-    assert session.status().last_pose == "scroll"
-    assert sink.count("zoom") == 0
-    assert sink.count("move") == 0
-
-
 # -- Windows delivery ----------------------------------------------------------
 
 
-def _fake_pynput(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, Mock, object, object, object]:
-    mouse, kb = Mock(), Mock()
+def _fake_pynput(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, object, object]:
+    mouse = Mock()
     left, right = object(), object()
-    ctrl = object()
     monkeypatch.setitem(
         sys.modules, "pynput.mouse",
         SimpleNamespace(Button=SimpleNamespace(left=left, right=right), Controller=lambda: mouse),
     )
-    monkeypatch.setitem(
-        sys.modules, "pynput.keyboard",
-        SimpleNamespace(Controller=lambda: kb, Key=SimpleNamespace(ctrl=ctrl)),
-    )
     user32 = SimpleNamespace(GetSystemMetrics=lambda i: (1000, 500)[i])
     monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=user32), raising=False)
-    return mouse, kb, left, right, ctrl
+    return mouse, left, right
 
 
 def test_windows_right_click_presses_and_releases_the_right_button(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    mouse, _kb, _left, right, _ctrl = _fake_pynput(monkeypatch)
+    mouse, _left, right = _fake_pynput(monkeypatch)
     sink = WindowsInputSink()
     sink.right_click()
     assert mouse.press.call_args[0][0] is right
     assert mouse.release.call_args[0][0] is right
     assert mouse.press.call_count == mouse.release.call_count == 1
-    sink.close()
-
-
-def test_windows_zoom_sends_a_ctrl_wheel_notch_and_releases_ctrl(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    mouse, kb, _left, _right, ctrl = _fake_pynput(monkeypatch)
-    sink = WindowsInputSink()
-    sink.zoom(1)
-    kb.press.assert_called_once_with(ctrl)
-    mouse.scroll.assert_called_once_with(0, 1)  # (horizontal, vertical): +vertical = in
-    kb.release.assert_called_once_with(ctrl)
-    mouse.scroll.side_effect = OSError("boom")
-    with pytest.raises(OSError):
-        sink.zoom(-1)
-    assert kb.release.call_count == 2  # the failed notch still releases Ctrl
     sink.close()

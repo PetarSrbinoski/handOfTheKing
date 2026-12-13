@@ -7,8 +7,6 @@ assert outcomes (state, sink effects), not landmark internals.
 
 from __future__ import annotations
 
-import math
-
 from gesture_control.model import Hand, HandFrame
 
 # Synthetic hand geometry (normalized image coords, y grows downward).
@@ -33,8 +31,7 @@ def make_hand(pose: str, handedness: str | None = "Right") -> Hand:
     Poses: open_palm (four fingers extended), fist (all four curled),
     point (index only), scroll (index+middle), pinch (thumb-index tips
     together, other fingers curled), pinky (pinky only), right_click (index
-    extended, thumb taps the middle tip), zoom (index+middle spread, thumb
-    out), scroll_open_thumb (scroll with the thumb spread out, not zoom).
+    extended, thumb taps the middle tip).
     """
     fingers_index: list[tuple[float, float]] | None = None
     custom: dict[str, list[tuple[float, float]]] = {}
@@ -58,13 +55,6 @@ def make_hand(pose: str, handedness: str | None = "Right") -> Hand:
         fingers = {"index": True, "middle": True, "ring": False, "pinky": False}
         # Thumb tip lands on the extended middle tip; index stays extended.
         thumb = [(0.44, 0.82), (0.455, 0.72), (0.47, 0.60), (0.485, 0.465)]
-    elif pose == "zoom":
-        fingers = {"index": True, "middle": False, "ring": False, "pinky": False}
-        thumb = [(0.44, 0.82), (0.42, 0.72), (0.38, 0.62), (0.35, 0.52)]  # spread out
-        custom["middle"] = [(0.47, 0.70), (0.49, 0.62), (0.51, 0.545), (0.53, 0.47)]
-    elif pose == "scroll_open_thumb":
-        fingers = {"index": True, "middle": True, "ring": False, "pinky": False}
-        thumb = [(0.44, 0.82), (0.40, 0.76), (0.36, 0.66), (0.32, 0.56)]  # out, tips close
     elif pose == "pinch":
         fingers = {"index": False, "middle": False, "ring": False, "pinky": False}
         # Index curls back toward the thumb; tips meet outside the palm.
@@ -96,9 +86,3 @@ def shift(hand: Hand, dx: float, dy: float) -> Hand:
         landmarks=tuple((x + dx, y + dy, z) for (x, y, z) in hand.landmarks),
         handedness=hand.handedness,
     )
-
-
-def hand_scale(hand: Hand) -> float:
-    """Wrist-to-middle-MCP distance, the normalization unit used by poses."""
-    w, m = hand.landmarks[0], hand.landmarks[9]
-    return math.hypot(w[0] - m[0], w[1] - m[1])

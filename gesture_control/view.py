@@ -104,8 +104,8 @@ class DebugView:
             ("tracking", report.tracking),
             ("hand", report.controlling_hand or "-"),
             ("pose", report.last_pose or "-"),
-            ("gesture", report.last_gesture or "-"),  # double_click / right_click / zoom / center
-            ("mode", {"scroll": "scroll", "zoom": "zoom"}.get(report.last_pose or "", "pointer")),
+            ("gesture", report.last_gesture or "-"),  # double_click / right_click / center
+            ("mode", {"scroll": "scroll"}.get(report.last_pose or "", "pointer")),
             ("action", report.last_action or "-"),
             (
                 "scroll",

@@ -15,7 +15,6 @@ from .pointer import RelativePointer
 from .sinks import InputSink
 from .model import Event, Hand, HandFrame, Landmarks, SessionState, StatusReport
 
-ZOOM_STEP = 0.15  # mean tip-spread change (hand scales) per zoom notch
 
 
 @dataclass
@@ -46,8 +45,6 @@ class ControlSession:
         self._last_press_time: float | None = None  # double-click window anchor
         self._moved_since_press = False  # pointer motion between presses disqualifies
         self._right_engaged = False  # right-click fired; a repeat needs a fresh entry
-        self._zoom_baseline: float | None = None  # mean tip spread at zoom entry
-        self._zoom_dir = 0  # last fired zoom direction, for reversal detection
         self._pinch_held = False
         self._pinch_entry_blocked = False  # set after a gap: no press without fresh entry
         self._lost_since: float | None = None
@@ -85,8 +82,6 @@ class ControlSession:
         self._hold_wrist = None
         self._centered_pinky = False
         self._right_engaged = True  # resume must not re-fire a held right-click
-        self._zoom_baseline = None
-        self._zoom_dir = 0
         self._last_press_time = None
         self._stop_scroll()
         return self._emit(Event(kind="paused"), Event(kind="camera_closed"))
@@ -151,7 +146,7 @@ class ControlSession:
         # sole palm in the frame, regardless of detection order.
         palm = poses.standby_hand(f.hands)
         if palm is None:
-            if hand is not None and self._last_pose in ("point", "pinch", "scroll", "fist", "pinky", "right_click", "zoom"):
+            if hand is not None and self._last_pose in ("point", "pinch", "scroll", "fist", "pinky", "right_click"):
                 self._last_suppressed = "not armed"
             self._palm_since = None
             self._palm_hand = None
@@ -200,10 +195,6 @@ class ControlSession:
             self._centered_pinky = False  # a new pose entry may center once
         if self._last_pose != "right_click":
             self._right_engaged = False
-        if self._last_pose != "zoom":
-            # Leaving the pose ends zoom: a neutral hand's spread must not notch.
-            self._zoom_baseline = None
-            self._zoom_dir = 0
         if self._last_pose != "scroll" or self._pinch_held:
             self._stop_scroll()
         if hand is None or hand.handedness != self._controlling:
@@ -252,7 +243,7 @@ class ControlSession:
             self._pointer.rebase(hand, f.timestamp)  # first frame establishes baseline
             if self._last_pose == "point":
                 self._last_gesture = "recenter"  # pointer baseline reset, debug-visible
-        if self._last_pose in ("open_palm", "point", "scroll", "fist", "pinky", "right_click", "zoom"):
+        if self._last_pose in ("open_palm", "point", "scroll", "fist", "pinky", "right_click"):
             # A verified non-pinch pose opens fresh pinch entry again.
             self._pinch_entry_blocked = False
         if self._pinch_held and (
@@ -301,8 +292,6 @@ class ControlSession:
             return self._move_pointer(hand, f.timestamp, "drag")
         if self._last_pose == "right_click":
             return self._right_click()
-        if self._last_pose == "zoom":
-            return self._zoom(hand.landmarks)
         if self._last_pose == "scroll":
             return self._scroll(hand, f.timestamp)
         if self._last_pose == "point":
@@ -329,32 +318,6 @@ class ControlSession:
         self._last_action = "right_click"
         self._last_suppressed = None
         return self._emit(Event(kind="action_sent", action="right_click"))
-
-    def _zoom(self, lms: Landmarks) -> list[Event]:
-        if self._zoom_baseline is None:
-            self._zoom_baseline = poses.mean_tip_spread(lms)
-            self._zoom_dir = 0
-            self._last_suppressed = "zoom below step"
-            return []
-        spread = poses.mean_tip_spread(lms)
-        delta = spread - self._zoom_baseline
-        if self._zoom_dir != 0 and delta * self._zoom_dir < 0:
-            # Reversal before the next step: discard partial progress, re-anchor.
-            self._zoom_baseline = spread
-            self._zoom_dir = 0
-            self._last_suppressed = "zoom direction changed"
-            return []
-        if abs(delta) < ZOOM_STEP:
-            self._last_suppressed = "zoom below step"
-            return []
-        direction = 1 if delta > 0 else -1
-        self._sink.zoom(direction)
-        self._zoom_baseline += direction * ZOOM_STEP  # keep the residual: notch count is fps-independent
-        self._zoom_dir = direction
-        self._last_gesture = "zoom"
-        self._last_action = "zoom in" if direction > 0 else "zoom out"
-        self._last_suppressed = None
-        return self._emit(Event(kind="action_sent", action=self._last_action))
 
     def _move_pointer(self, hand: Hand, now: float, action: str) -> list[Event]:
         delta = self._pointer.delta(hand, now)
@@ -432,8 +395,6 @@ class ControlSession:
         self._ctrl_pos = None
         self._centered_pinky = False
         self._right_engaged = True
-        self._zoom_baseline = None
-        self._zoom_dir = 0
         self._last_press_time = None
         self._last_suppressed = reason
 
