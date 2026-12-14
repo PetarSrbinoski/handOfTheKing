@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Protocol, cast, runtime_checkable
+from typing import Any, Protocol, cast, runtime_checkable
 
 from .cursor import CursorMotion
 
@@ -19,6 +19,7 @@ class InputSink(Protocol):
     def scroll(self, dy: float, dx: float) -> tuple[float, float]: ...
     def reset_scroll(self, *, vertical: bool = True, horizontal: bool = True) -> None: ...
     def center(self) -> None: ...  # warp the cursor to the screen center
+    def shortcut(self, *keys: str) -> None: ...  # one key combo, e.g. win+tab
 
 
 class StepAccumulator:
@@ -47,7 +48,7 @@ class RecordingInputSink:
     """Records every delivered input as (op, args) tuples, in order."""
 
     def __init__(self) -> None:
-        self.ops: list[tuple[str, tuple[float, ...]]] = []
+        self.ops: list[tuple[str, tuple[Any, ...]]] = []
         self._wheels = StepAccumulator()
 
     def move(self, dx: float, dy: float) -> bool:
@@ -69,6 +70,9 @@ class RecordingInputSink:
     def right_click(self) -> None:
         self.ops.append(("right_click", ()))
 
+    def shortcut(self, *keys: str) -> None:
+        self.ops.append(("shortcut", keys))
+
     def scroll(self, dy: float, dx: float) -> tuple[int, int]:
         steps = self._wheels.add(-dy, dx)
         if steps != (0, 0):
@@ -86,6 +90,10 @@ class RecordingInputSink:
         return [(a[0], a[1]) for o, a in self.ops if o == "move"]
 
 
+# Virtual-key codes for key combos; single letters fall back to their ASCII code.
+_VK = {"win": 0x5B, "ctrl": 0xA2, "tab": 0x09, "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27}
+
+
 class WindowsInputSink:
     """Real mouse control on Windows; pynput imported lazily so the rest of
     the package (and the test suite) runs without it."""
@@ -101,6 +109,7 @@ class WindowsInputSink:
         self._wheels = StepAccumulator()
         self._pixels = StepAccumulator()
         user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        self._user32 = user32
         self._width = user32.GetSystemMetrics(0)
         self._height = user32.GetSystemMetrics(1)
 
@@ -134,6 +143,14 @@ class WindowsInputSink:
         self.stop_motion()
         self._mouse.press(self._button.right)
         self._mouse.release(self._button.right)
+
+    def shortcut(self, *keys: str) -> None:
+        self.stop_motion()
+        codes = [_VK[key] if key in _VK else ord(key.upper()) for key in keys]
+        for code in codes:
+            self._user32.keybd_event(code, 0, 0, 0)
+        for code in reversed(codes):
+            self._user32.keybd_event(code, 0, 2, 0)  # KEYEVENTF_KEYUP
 
     def scroll(self, dy: float, dx: float) -> tuple[float, float]:
         # Windows pynput multiplies by 120; eighth-detents are exactly 15 native units.

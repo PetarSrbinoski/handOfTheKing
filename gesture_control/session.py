@@ -25,6 +25,25 @@ class SessionConfig:
     pointer_gain: float = 2.0
     pointer_deadzone: float = 0.005
     max_frame_jump: float = 0.25  # larger same-label jump = replacement hand
+    swipe_threshold: float = 0.07  # wrist travel that commits a swipe; tune at desk
+
+
+_SWIPE_POSES = ("four", "l_shape")
+# One committed combo per pose entry: pose -> screen direction -> (action, keys).
+_SWIPES: dict[str, dict[str, tuple[str, tuple[str, ...]]]] = {
+    "four": {
+        "up": ("task_view", ("win", "tab")),
+        "down": ("show_desktop", ("win", "d")),
+        "left": ("prev_desktop", ("win", "ctrl", "left")),
+        "right": ("next_desktop", ("win", "ctrl", "right")),
+    },
+    "l_shape": {
+        "up": ("maximize", ("win", "up")),
+        "down": ("minimize", ("win", "down")),
+        "left": ("snap_left", ("win", "left")),
+        "right": ("snap_right", ("win", "right")),
+    },
+}
 
 
 class ControlSession:
@@ -45,6 +64,8 @@ class ControlSession:
         self._last_press_time: float | None = None  # double-click window anchor
         self._moved_since_press = False  # pointer motion between presses disqualifies
         self._right_engaged = False  # right-click fired; a repeat needs a fresh entry
+        self._swipe_anchor: tuple[float, float] | None = None  # wrist at swipe-pose entry
+        self._swipe_done = False  # one committed command per pose entry
         self._pinch_held = False
         self._pinch_entry_blocked = False  # set after a gap: no press without fresh entry
         self._lost_since: float | None = None
@@ -82,6 +103,8 @@ class ControlSession:
         self._hold_wrist = None
         self._centered_pinky = False
         self._right_engaged = True  # resume must not re-fire a held right-click
+        self._swipe_anchor = None
+        self._swipe_done = False
         self._last_press_time = None
         self._stop_scroll()
         return self._emit(Event(kind="paused"), Event(kind="camera_closed"))
@@ -146,7 +169,9 @@ class ControlSession:
         # sole palm in the frame, regardless of detection order.
         palm = poses.standby_hand(f.hands)
         if palm is None:
-            if hand is not None and self._last_pose in ("point", "pinch", "scroll", "fist", "pinky", "right_click"):
+            if hand is not None and self._last_pose in (
+                "point", "pinch", "scroll", "fist", "pinky", "right_click", "four", "l_shape"
+            ):
                 self._last_suppressed = "not armed"
             self._palm_since = None
             self._palm_hand = None
@@ -193,6 +218,13 @@ class ControlSession:
         if self._last_pose != self._prev_pose:
             self._sink.stop_motion()
             self._centered_pinky = False  # a new pose entry may center once
+            if hand is not None and self._last_pose in _SWIPE_POSES:
+                self._swipe_anchor = (hand.landmarks[0][0], hand.landmarks[0][1])
+            else:
+                if self._swipe_anchor is not None and not self._swipe_done:
+                    self._last_suppressed = "swipe not committed"
+                self._swipe_anchor = None
+            self._swipe_done = False
         if self._last_pose != "right_click":
             self._right_engaged = False
         if self._last_pose != "scroll" or self._pinch_held:
@@ -206,6 +238,8 @@ class ControlSession:
             self._hold_wrist = None
             self._pinch_entry_blocked = True  # a replacement hand must pinch afresh
             self._right_engaged = True  # reacquired hand must leave the pose to repeat
+            self._swipe_anchor = None  # a lost hand cannot anchor or resume a swipe
+            self._swipe_done = False
             if self._lost_since is None:
                 self._lost_since = f.timestamp
                 self._release_held()  # ownership uncertain: drop any held button
@@ -243,7 +277,7 @@ class ControlSession:
             self._pointer.rebase(hand, f.timestamp)  # first frame establishes baseline
             if self._last_pose == "point":
                 self._last_gesture = "recenter"  # pointer baseline reset, debug-visible
-        if self._last_pose in ("open_palm", "point", "scroll", "fist", "pinky", "right_click"):
+        if self._last_pose in ("open_palm", "point", "scroll", "fist", "pinky", "right_click", "four", "l_shape"):
             # A verified non-pinch pose opens fresh pinch entry again.
             self._pinch_entry_blocked = False
         if self._pinch_held and (
@@ -256,6 +290,9 @@ class ControlSession:
             self._last_action = "release"
             self._last_suppressed = None
             return self._emit(Event(kind="action_sent", action="release"))
+        pose = self._last_pose
+        if hand is not None and pose in ("four", "l_shape"):
+            return self._swipe(hand, pose)
         if self._last_pose == "open_palm":
             if self._palm_latched:
                 return []  # continuous hold must not toggle twice
@@ -308,6 +345,27 @@ class ControlSession:
                 return self._emit(Event(kind="action_sent", action="center"))
             return []  # held pinky keeps the cursor centered
         return []  # other poses are inert; pointing rebases on return
+
+    def _swipe(self, hand: Hand, pose: str) -> list[Event]:
+        """One committed swipe per pose entry; the return motion is ignored."""
+        if self._swipe_done or self._swipe_anchor is None:
+            return []
+        wrist = (hand.landmarks[0][0], hand.landmarks[0][1])
+        dx = -(wrist[0] - self._swipe_anchor[0])  # mirror camera x like the pointer
+        dy = wrist[1] - self._swipe_anchor[1]  # y grows down: +dy = hand moved down
+        if max(abs(dx), abs(dy)) < self._cfg.swipe_threshold:
+            return []
+        self._swipe_done = True
+        if abs(dy) >= abs(dx):
+            direction = "up" if dy < 0 else "down"
+        else:
+            direction = "left" if dx < 0 else "right"
+        action, keys = _SWIPES[pose][direction]
+        self._sink.shortcut(*keys)
+        self._last_gesture = f"swipe_{direction}"
+        self._last_action = action
+        self._last_suppressed = None
+        return self._emit(Event(kind="action_sent", action=action))
 
     def _right_click(self) -> list[Event]:
         if self._right_engaged:
@@ -395,6 +453,8 @@ class ControlSession:
         self._ctrl_pos = None
         self._centered_pinky = False
         self._right_engaged = True
+        self._swipe_anchor = None
+        self._swipe_done = False
         self._last_press_time = None
         self._last_suppressed = reason
 

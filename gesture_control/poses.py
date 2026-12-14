@@ -8,6 +8,7 @@ from .model import Hand, Landmarks
 
 # MediaPipe hand landmark indices.
 WRIST = 0
+THUMB_IP = 3
 THUMB_TIP = 4
 INDEX_MCP, INDEX_PIP, INDEX_TIP = 5, 6, 8
 MIDDLE_MCP, MIDDLE_TIP = 9, 12
@@ -44,6 +45,26 @@ def is_open_palm(lms: Landmarks) -> bool:
 
 def is_fist(lms: Landmarks) -> bool:
     return all_fingers_curled(lms)
+
+
+def thumb_extended(lms: Landmarks) -> bool:
+    return _dist(lms[THUMB_TIP], lms[WRIST]) / max(_dist(lms[THUMB_IP], lms[WRIST]), 1e-9) > EXTENDED_RATIO
+
+
+def is_four_pose(lms: Landmarks) -> bool:
+    """Four fingers up, thumb tucked: the Task View / desktop-switch pose."""
+    return all(finger_extended(lms, t, p) for (t, p) in _FINGERS.values()) and not thumb_extended(lms)
+
+
+def is_l_pose(lms: Landmarks) -> bool:
+    """Thumb and index out as an L, other fingers curled: the window-command pose."""
+    return (
+        finger_extended(lms, INDEX_TIP, INDEX_PIP)
+        and thumb_extended(lms)
+        and all(
+            not finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name in ("middle", "ring", "pinky")
+        )
+    )
 
 
 def is_pinky_up(lms: Landmarks) -> bool:
@@ -106,10 +127,14 @@ def is_right_click_pose(lms: Landmarks) -> bool:
 
 def classify(lms: Landmarks) -> str:
     """Pose label for status/debug; precedence keeps ambiguous poses inert."""
+    if is_four_pose(lms):  # before open_palm: the tucked thumb tells them apart
+        return "four"
     if is_open_palm(lms):
         return "open_palm"
     if is_right_click_pose(lms):  # before pinch/scroll: the thumb taps the middle finger
         return "right_click"
+    if is_l_pose(lms):  # before point: the thumb-out L is a window command, not aiming
+        return "l_shape"
     if is_pinch(lms):  # before fist: a pinch curls the index toward the thumb
         return "pinch"
     if is_pinky_up(lms):
@@ -124,8 +149,15 @@ def classify(lms: Landmarks) -> str:
 
 
 def standby_hand(frame_hands: tuple[Hand, ...]) -> Hand | None:
-    """The sole open-palm candidate with known handedness, order-independent."""
-    palms = [h for h in frame_hands if h.handedness is not None and is_open_palm(h.landmarks)]
+    """The sole open-palm candidate with known handedness, order-independent.
+
+    The tucked-thumb four pose is a command pose, not an arming palm.
+    """
+    palms = [
+        h
+        for h in frame_hands
+        if h.handedness is not None and is_open_palm(h.landmarks) and not is_four_pose(h.landmarks)
+    ]
     return palms[0] if len(palms) == 1 else None
 
 

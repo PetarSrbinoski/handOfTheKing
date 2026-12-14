@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | 9 | Task View or Show Desktop | Hold up four fingers, thumb tucked. Swipe up for Task View or down to show the desktop. |
 | 10 | Switch virtual desktops | Use the same four-finger pose and swipe left or right for the previous or next virtual desktop. |
-| 11 | Switch apps | Hold up three fingers (index, middle, and ring), thumb tucked. Swipe left or up for the previous app; swipe right or down for the next app. |
+| 11 | ~~Switch apps~~ (dropped 2026-12-17, ticket 08 scope cut) | Hold up three fingers (index, middle, and ring), thumb tucked. Swipe left or up for the previous app; swipe right or down for the next app. |
 | 12 | Minimize, maximize, restore, or snap | Make an L with thumb and index. Swipe down to minimize, up to maximize or restore, or left/right to snap to that side. |
 
 ## Wispr Flow dictation
