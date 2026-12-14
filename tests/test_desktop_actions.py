@@ -1,4 +1,4 @@
-"""Tickets 07-09: four-finger and L-shape swipe commands, as complete sessions.
+"""Tickets 07-08: four-finger swipe commands, as complete sessions.
 
 Seam: ControlSession.on_frames (synthetic frames in) and the InputSink the
 session drives (effects out). Screen directions: the camera x is mirrored
@@ -23,7 +23,6 @@ def _shortcuts(sink: RecordingInputSink) -> list[tuple[str, ...]]:
 # Up/down swipe combos per pose, so the pose-generic tests below cover both.
 _UP_DOWN: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "four": (("win", "tab"), ("win", "d")),
-    "l_shape": (("win", "up"), ("win", "down")),
 }
 
 
@@ -60,19 +59,6 @@ def test_four_swipe_sides_switch_virtual_desktops() -> None:
     assert _shortcuts(sink) == [("win", "ctrl", "left")]
     sink, _ = _arm_and_swipe("four", -0.12, 0.0)  # screen right
     assert _shortcuts(sink) == [("win", "ctrl", "right")]
-
-
-def test_l_shape_swipes_send_window_commands() -> None:
-    cases = [
-        ((0.0, 0.12), ("win", "down"), "minimize"),  # screen down
-        ((0.0, -0.12), ("win", "up"), "maximize"),  # screen up
-        ((0.12, 0.0), ("win", "left"), "snap_left"),  # screen left
-        ((-0.12, 0.0), ("win", "right"), "snap_right"),  # screen right
-    ]
-    for (dx, dy), combo, action in cases:
-        sink, session = _arm_and_swipe("l_shape", dx, dy)
-        assert _shortcuts(sink) == [combo], (dx, dy)
-        assert session.status().last_action == action
 
 
 def test_swipe_fires_once_and_return_motion_is_ignored() -> None:

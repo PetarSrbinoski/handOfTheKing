@@ -56,17 +56,6 @@ def is_four_pose(lms: Landmarks) -> bool:
     return all(finger_extended(lms, t, p) for (t, p) in _FINGERS.values()) and not thumb_extended(lms)
 
 
-def is_l_pose(lms: Landmarks) -> bool:
-    """Thumb and index out as an L, other fingers curled: the window-command pose."""
-    return (
-        finger_extended(lms, INDEX_TIP, INDEX_PIP)
-        and thumb_extended(lms)
-        and all(
-            not finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name in ("middle", "ring", "pinky")
-        )
-    )
-
-
 def is_pinky_up(lms: Landmarks) -> bool:
     return finger_extended(lms, 20, 18) and all(
         not finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name != "pinky"
@@ -133,8 +122,6 @@ def classify(lms: Landmarks) -> str:
         return "open_palm"
     if is_right_click_pose(lms):  # before pinch/scroll: the thumb taps the middle finger
         return "right_click"
-    if is_l_pose(lms):  # before point: the thumb-out L is a window command, not aiming
-        return "l_shape"
     if is_pinch(lms):  # before fist: a pinch curls the index toward the thumb
         return "pinch"
     if is_pinky_up(lms):

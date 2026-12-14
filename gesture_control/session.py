@@ -28,7 +28,7 @@ class SessionConfig:
     swipe_threshold: float = 0.07  # wrist travel that commits a swipe; tune at desk
 
 
-_SWIPE_POSES = ("four", "l_shape")
+_SWIPE_POSES = ("four",)
 # One committed combo per pose entry: pose -> screen direction -> (action, keys).
 _SWIPES: dict[str, dict[str, tuple[str, tuple[str, ...]]]] = {
     "four": {
@@ -36,12 +36,6 @@ _SWIPES: dict[str, dict[str, tuple[str, tuple[str, ...]]]] = {
         "down": ("show_desktop", ("win", "d")),
         "left": ("prev_desktop", ("win", "ctrl", "left")),
         "right": ("next_desktop", ("win", "ctrl", "right")),
-    },
-    "l_shape": {
-        "up": ("maximize", ("win", "up")),
-        "down": ("minimize", ("win", "down")),
-        "left": ("snap_left", ("win", "left")),
-        "right": ("snap_right", ("win", "right")),
     },
 }
 
@@ -170,7 +164,7 @@ class ControlSession:
         palm = poses.standby_hand(f.hands)
         if palm is None:
             if hand is not None and self._last_pose in (
-                "point", "pinch", "scroll", "fist", "pinky", "right_click", "four", "l_shape"
+                "point", "pinch", "scroll", "fist", "pinky", "right_click", "four"
             ):
                 self._last_suppressed = "not armed"
             self._palm_since = None
@@ -277,7 +271,7 @@ class ControlSession:
             self._pointer.rebase(hand, f.timestamp)  # first frame establishes baseline
             if self._last_pose == "point":
                 self._last_gesture = "recenter"  # pointer baseline reset, debug-visible
-        if self._last_pose in ("open_palm", "point", "scroll", "fist", "pinky", "right_click", "four", "l_shape"):
+        if self._last_pose in ("open_palm", "point", "scroll", "fist", "pinky", "right_click", "four"):
             # A verified non-pinch pose opens fresh pinch entry again.
             self._pinch_entry_blocked = False
         if self._pinch_held and (
@@ -291,7 +285,7 @@ class ControlSession:
             self._last_suppressed = None
             return self._emit(Event(kind="action_sent", action="release"))
         pose = self._last_pose
-        if hand is not None and pose in ("four", "l_shape"):
+        if hand is not None and pose == "four":
             return self._swipe(hand, pose)
         if self._last_pose == "open_palm":
             if self._palm_latched:

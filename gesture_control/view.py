@@ -107,7 +107,7 @@ class DebugView:
             ("gesture", report.last_gesture or "-"),  # pinch / double_click / right_click / swipe_* / center
             (
                 "mode",
-                {"scroll": "scroll", "four": "swipe", "l_shape": "swipe"}.get(report.last_pose or "", "pointer"),
+                {"scroll": "scroll", "four": "swipe"}.get(report.last_pose or "", "pointer"),
             ),
             ("action", report.last_action or "-"),
             (

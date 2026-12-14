@@ -31,8 +31,8 @@ def make_hand(pose: str, handedness: str | None = "Right") -> Hand:
     Poses: open_palm (four fingers extended), fist (all four curled),
     point (index only), scroll (index+middle), pinch (thumb-index tips
     together, other fingers curled), pinky (pinky only), right_click (index
-    extended, thumb taps the middle tip), four (four fingers extended, thumb
-    tucked), l_shape (thumb and index extended, others curled).
+    extended, thumb taps the middle tip), and four (four fingers extended, thumb
+    tucked).
     """
     fingers_index: list[tuple[float, float]] | None = None
     custom: dict[str, list[tuple[float, float]]] = {}
@@ -60,9 +60,6 @@ def make_hand(pose: str, handedness: str | None = "Right") -> Hand:
         fingers = {n: True for n in _MCP_X}
         # Thumb tucked across the palm: tip nearer the wrist than the IP joint.
         thumb = [(0.44, 0.82), (0.42, 0.78), (0.40, 0.75), (0.41, 0.77)]
-    elif pose == "l_shape":
-        fingers = {"index": True, "middle": False, "ring": False, "pinky": False}
-        thumb = _THUMB  # thumb out with the index: an L, not a point
     elif pose == "pinch":
         fingers = {"index": False, "middle": False, "ring": False, "pinky": False}
         # Index curls back toward the thumb; tips meet outside the palm.
