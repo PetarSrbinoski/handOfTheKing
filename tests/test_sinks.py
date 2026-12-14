@@ -29,8 +29,10 @@ def mouse(monkeypatch: pytest.MonkeyPatch) -> Mock:
         "pynput.keyboard",
         SimpleNamespace(Key=SimpleNamespace(ctrl=object()), Controller=lambda: keyboard),
     )
-    user32 = SimpleNamespace(GetSystemMetrics=lambda i: (1000, 500)[i])
+    keybd = Mock()
+    user32 = SimpleNamespace(GetSystemMetrics=lambda i: (1000, 500)[i], keybd_event=keybd)
     monkeypatch.setattr(ctypes, "windll", SimpleNamespace(user32=user32), raising=False)
+    mouse.keybd = keybd
     return mouse
 
 
@@ -55,6 +57,15 @@ def test_windows_sink_sends_whole_pixels_and_wheel_steps(sink: WindowsInputSink,
     mouse.scroll.assert_called_once_with(0.125, 0.125)
     assert sink.scroll(0.125, 0.0) == (-0.125, 0)
     mouse.scroll.assert_called_with(0, -0.125)
+
+
+def test_windows_sink_shortcut_presses_then_releases_keys(sink: WindowsInputSink, mouse: Mock) -> None:
+    sink.shortcut("win", "ctrl", "left")
+    calls = mouse.keybd.call_args_list
+    assert [c.args[0] for c in calls if c.args[2] == 0] == [0x5B, 0xA2, 0x25]  # KEYEVENTF_KEYUP = 2
+    assert [c.args[0] for c in calls if c.args[2] == 2] == [0x25, 0xA2, 0x5B]
+    sink.shortcut("win", "d")  # letters fall back to their ASCII code
+    assert [c.args[0] for c in mouse.keybd.call_args_list[-4:] if c.args[2] == 0] == [0x5B, 0x44]
 
 
 def test_cursor_delivers_one_camera_delta_in_smaller_updates(sink: WindowsInputSink, mouse: Mock) -> None:
