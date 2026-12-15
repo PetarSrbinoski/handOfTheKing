@@ -47,6 +47,18 @@ def is_fist(lms: Landmarks) -> bool:
     return all_fingers_curled(lms)
 
 
+def is_thumb_up(lms: Landmarks) -> bool:
+    """Curled fist with the thumb tip clearly above the knuckles: the toggle pose.
+
+    The height gate keeps a plain fist (thumb tucked at palm level) inert.
+    """
+    return (
+        thumb_extended(lms)
+        and all_fingers_curled(lms)
+        and lms[THUMB_TIP][1] < lms[MIDDLE_MCP][1] - hand_scale(lms) / 2
+    )
+
+
 def thumb_extended(lms: Landmarks) -> bool:
     return _dist(lms[THUMB_TIP], lms[WRIST]) / max(_dist(lms[THUMB_IP], lms[WRIST]), 1e-9) > EXTENDED_RATIO
 
@@ -126,6 +138,8 @@ def classify(lms: Landmarks) -> str:
         return "pinch"
     if is_pinky_up(lms):
         return "pinky"
+    if is_thumb_up(lms):  # before fist: the raised thumb makes this the toggle, not an inert fist
+        return "thumb_up"
     if is_fist(lms):
         return "fist"
     if is_pointing(lms):
@@ -136,16 +150,9 @@ def classify(lms: Landmarks) -> str:
 
 
 def standby_hand(frame_hands: tuple[Hand, ...]) -> Hand | None:
-    """The sole open-palm candidate with known handedness, order-independent.
-
-    The tucked-thumb four pose is a command pose, not an arming palm.
-    """
-    palms = [
-        h
-        for h in frame_hands
-        if h.handedness is not None and is_open_palm(h.landmarks) and not is_four_pose(h.landmarks)
-    ]
-    return palms[0] if len(palms) == 1 else None
+    """The sole thumb-up candidate with known handedness, order-independent."""
+    candidates = [h for h in frame_hands if h.handedness is not None and is_thumb_up(h.landmarks)]
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def hand_of(frame_hands: tuple[Hand, ...], controlling: str | None) -> Hand | None:

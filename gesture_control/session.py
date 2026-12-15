@@ -159,22 +159,22 @@ class ControlSession:
 
     def _standby_frames(self, f: HandFrame, hand: Hand | None) -> list[Event]:
         # Ordinary motion and brief waves are ignored; only a sustained
-        # open-palm hold with known handedness can arm. The candidate is the
-        # sole palm in the frame, regardless of detection order.
+        # thumb-up hold with known handedness can arm. The candidate is the
+        # sole thumb-up hand in the frame, regardless of detection order.
         palm = poses.standby_hand(f.hands)
         if palm is None:
             if hand is not None and self._last_pose in (
-                "point", "pinch", "scroll", "fist", "pinky", "right_click", "four"
+                "point", "pinch", "scroll", "fist", "pinky", "right_click", "four", "thumb_up"
             ):
                 self._last_suppressed = "not armed"
             self._palm_since = None
             self._palm_hand = None
             self._hold_wrist = None
             # The latch survives unless the latched hand broke pose or was lost;
-            # a second palm in the frame is not a pose break.
+            # a second thumb-up in the frame is not a pose break.
             if self._latched_hand is not None:
                 seen = [h for h in f.hands if h.handedness == self._latched_hand]
-                if not seen or any(not poses.is_open_palm(h.landmarks) for h in seen):
+                if not seen or any(not poses.is_thumb_up(h.landmarks) for h in seen):
                     self._palm_latched = False
                     self._latched_hand = None
             return []
@@ -271,7 +271,7 @@ class ControlSession:
             self._pointer.rebase(hand, f.timestamp)  # first frame establishes baseline
             if self._last_pose == "point":
                 self._last_gesture = "recenter"  # pointer baseline reset, debug-visible
-        if self._last_pose in ("open_palm", "point", "scroll", "fist", "pinky", "right_click", "four"):
+        if self._last_pose in ("open_palm", "point", "scroll", "fist", "pinky", "right_click", "four", "thumb_up"):
             # A verified non-pinch pose opens fresh pinch entry again.
             self._pinch_entry_blocked = False
         if self._pinch_held and (
@@ -287,17 +287,17 @@ class ControlSession:
         pose = self._last_pose
         if hand is not None and pose == "four":
             return self._swipe(hand, pose)
-        if self._last_pose == "open_palm":
+        if self._last_pose == "thumb_up":
             if self._palm_latched:
                 return []  # continuous hold must not toggle twice
-            # A fresh sustained palm hold disarms.
+            # A fresh sustained thumb-up hold disarms.
             if self._palm_since is None:
                 self._palm_since = f.timestamp
             elif f.timestamp - self._palm_since >= self._cfg.arming_hold_s:
                 self._palm_since = None
                 self._palm_latched = True
-                self._disarm(reason="palm hold")
-                return self._emit(Event(kind="disarmed", reason="palm hold"))
+                self._disarm(reason="thumb-up hold")
+                return self._emit(Event(kind="disarmed", reason="thumb-up hold"))
             return []
         self._palm_latched = False
         self._latched_hand = None
@@ -430,7 +430,7 @@ class ControlSession:
 
     def _disarm(self, reason: str) -> None:
         controlling = self._controlling
-        latched = reason == "palm hold"  # only a pose-preserving disarm latches
+        latched = reason == "thumb-up hold"  # only a pose-preserving disarm latches
         self._sink.stop_motion()
         self._release_held()
         self._state = SessionState.STANDBY

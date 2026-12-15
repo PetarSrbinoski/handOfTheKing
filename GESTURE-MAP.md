@@ -6,7 +6,7 @@
 
 | # | Desktop Action | Hand Gesture |
 | --- | --- | --- |
-| 1 | Arm or disarm | Hold an open palm toward the webcam for about one second. Leave the pose before repeating it. |
+| 1 | Arm or disarm | Make a fist with the thumb up and hold it toward the webcam for about one second. Leave the pose before repeating it. |
 | 2 | Move cursor | Point with the index finger and move the hand. The cursor follows relative motion, not absolute hand position. |
 | 3 | Reposition hand | Raise only your pinky finger to bring the cursor to the center of the screen. Point again to resume without a jump. |
 | 4 | Left-click or double-click | Tap thumb to index once for a click or twice quickly for a double-click. |
