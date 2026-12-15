@@ -24,14 +24,14 @@ def test_duplicate_same_label_hands_cannot_control() -> None:
     assert state_of(session) == SessionState.STANDBY
 
 
-def test_palm_hold_is_tied_to_one_continuously_tracked_hand() -> None:
+def test_thumb_up_hold_is_tied_to_one_continuously_tracked_hand() -> None:
     sink = RecordingInputSink()
     session = ControlSession(sink)
     t = 0.0
-    for _ in range(5):  # Right palm, then Left palm, then Right palm: no full hold
-        session.on_frames(frame(make_hand("open_palm", handedness="Right"), t=t))
+    for _ in range(5):  # Right thumb-up, then Left, then Right: no full hold
+        session.on_frames(frame(make_hand("thumb_up", handedness="Right"), t=t))
         t += 0.1
-        session.on_frames(frame(make_hand("open_palm", handedness="Left"), t=t))
+        session.on_frames(frame(make_hand("thumb_up", handedness="Left"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.STANDBY
 
@@ -40,15 +40,15 @@ def test_tracking_gap_does_not_extend_or_count_toward_hold() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
     t = 1.5
-    # Start a palm hold (armed state, fresh hold toward disarming).
+    # Start a thumb-up hold (armed state, fresh hold toward disarming).
     for _ in range(3):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     for _ in range(3):  # 0.3 s gap < loss timeout: hand missing
         session.on_frames(frame(t=t))
         t += 0.1
     for _ in range(3):  # hold restarts; the gap must not complete the hold
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
 

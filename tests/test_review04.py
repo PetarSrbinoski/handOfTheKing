@@ -29,11 +29,11 @@ def test_standby_hold_resets_on_far_wrist_jump() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
     t = 0.0
-    palm = make_hand("open_palm")
+    thumb = make_hand("thumb_up")
     for _ in range(7):  # 0.7 s of hold toward the 1.0 s threshold
-        session.on_frames(frame(palm, t=t))
+        session.on_frames(frame(thumb, t=t))
         t += 0.1
-    far = shift(palm, 0.30, 0.0)  # replacement hand, same label
+    far = shift(thumb, 0.30, 0.0)  # replacement hand, same label
     for _ in range(7):  # 0.7 s more: must NOT arm by label alone
         session.on_frames(frame(far, t=t))
         t += 0.1
@@ -91,34 +91,34 @@ def test_scroll_below_wheel_step_sends_nothing() -> None:
     assert session.status().last_scroll == (1, 0)
 
 
-def test_second_palm_does_not_clear_the_latch() -> None:
+def test_second_thumb_up_does_not_clear_the_latch() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
     t = 1.5
     session.on_frames(frame(make_hand("fist"), t=t))  # break the arm latch
     t += 0.1
-    for _ in range(12):  # palm hold -> "palm hold" disarm, latch set
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+    for _ in range(12):  # thumb-up hold -> "thumb-up hold" disarm, latch set
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.STANDBY
-    assert session.status().last_suppressed_reason == "palm hold"
-    # A second palm appears; standby_hand returns None. The latched hand is
+    assert session.status().last_suppressed_reason == "thumb-up hold"
+    # A second thumb-up appears; standby_hand returns None. The latched hand is
     # still visibly holding, so the latch must survive.
-    session.on_frames(frame(make_hand("open_palm"), make_hand("open_palm", "Left"), t=t))
+    session.on_frames(frame(make_hand("thumb_up"), make_hand("thumb_up", "Left"), t=t))
     t += 0.1
-    for _ in range(12):  # original palm, continuously held: must NOT re-arm
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+    for _ in range(12):  # original hand, continuously held: must NOT re-arm
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.STANDBY
     session.on_frames(frame(make_hand("fist"), t=t))  # observed pose break
     t += 0.1
     for _ in range(12):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
 
 
-def test_loss_disarm_does_not_latch_a_fresh_palm() -> None:
+def test_loss_disarm_does_not_latch_a_fresh_thumb_up() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
     t = 1.5
@@ -127,8 +127,8 @@ def test_loss_disarm_does_not_latch_a_fresh_palm() -> None:
         t += 0.1
     assert state_of(session) == SessionState.STANDBY
     assert session.status().last_suppressed_reason == "tracking lost"
-    for _ in range(12):  # a fresh palm must be able to arm without a pose break
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+    for _ in range(12):  # a fresh thumb-up must be able to arm without a pose break
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
 

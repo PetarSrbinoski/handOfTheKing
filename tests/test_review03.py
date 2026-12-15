@@ -45,30 +45,30 @@ def test_same_label_replacement_during_drag_releases_held() -> None:
     assert state_of(session) == SessionState.ARMED  # gap below timeout
 
 
-def test_pause_keeps_palm_latch_until_pose_break() -> None:
+def test_pause_keeps_thumb_up_latch_until_pose_break() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
     session.pause()
     session.resume()
     t = 1.5
     for _ in range(12):  # uninterrupted hold across resume must NOT re-arm
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.STANDBY
     session.on_frames(frame(make_hand("fist"), t=t))  # observed pose break
     t += 0.1
     for _ in range(12):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
 
 
-def test_palm_arming_is_order_independent() -> None:
+def test_thumb_up_arming_is_order_independent() -> None:
     sink = RecordingInputSink()
     session = ControlSession(sink)
     t = 0.0
-    for _ in range(12):  # unrelated hand FIRST, palm second
-        session.on_frames(frame(make_hand("point", "Left"), make_hand("open_palm", "Right"), t=t))
+    for _ in range(12):  # unrelated hand FIRST, thumb-up second
+        session.on_frames(frame(make_hand("point", "Left"), make_hand("thumb_up", "Right"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
 
@@ -84,20 +84,20 @@ def test_blocked_pinch_reports_suppression_reason() -> None:
     assert session.status().last_suppressed_reason == "pinch entry blocked"
 
 
-def test_armed_palm_hold_gap_never_counts() -> None:
+def test_armed_thumb_up_hold_gap_never_counts() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
     t = 1.5
     session.on_frames(frame(make_hand("fist"), t=t))  # break the arm latch
     t += 0.1
-    for _ in range(6):  # 0.6 s of palm hold toward disarming
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+    for _ in range(6):  # 0.6 s of thumb-up hold toward disarming
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     for _ in range(2):  # 0.2 s gap
         session.on_frames(frame(t=t))
         t += 0.1
     for _ in range(6):  # 0.6 s more: 1.4 s span, but split by the gap
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
 

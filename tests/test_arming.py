@@ -20,21 +20,21 @@ def state_of(session: ControlSession) -> SessionState:
 def armed_session(sink: InputSink, config: SessionConfig | None = None) -> ControlSession:
     session = ControlSession(sink, config)
     t = 0.0
-    # A sustained open-palm hold arms control (initial trial: ~1 s).
+    # A sustained thumb-up hold arms control (initial trial: ~1 s).
     for i in range(15):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
     return session
 
 
-def test_sustained_palm_hold_arms_once_with_confirmation_before_input() -> None:
+def test_sustained_thumb_up_hold_arms_once_with_confirmation_before_input() -> None:
     sink = RecordingInputSink()
     session = ControlSession(sink)
     t = 0.0
     events = []
-    for i in range(15):  # 1.5 s of open palm at 10 FPS
-        events += session.on_frames(frame(make_hand("open_palm"), t=t))
+    for i in range(15):  # 1.5 s of thumb-up hold at 10 FPS
+        events += session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
     assert sum(1 for e in events if e.kind == "armed") == 1
@@ -48,9 +48,9 @@ def test_short_wave_and_ordinary_motion_do_not_arm_or_emit_input() -> None:
     sink = RecordingInputSink()
     session = ControlSession(sink)
     t = 0.0
-    # Brief 0.3 s palm wave, then ordinary pointing motion: nothing happens.
+    # Brief 0.3 s thumb-up wave, then ordinary pointing motion: nothing happens.
     for i in range(3):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     for i in range(20):
         hand = shift(make_hand("point"), dx=0.01 * (i % 2), dy=0.0)
@@ -60,20 +60,20 @@ def test_short_wave_and_ordinary_motion_do_not_arm_or_emit_input() -> None:
     assert sink.ops == []
 
 
-def test_fresh_palm_hold_disarms_once_and_continuous_hold_does_not() -> None:
+def test_fresh_thumb_up_hold_disarms_once_and_continuous_hold_does_not() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
     t = 1.5
     # Continuous hold after arming must not toggle again (latch).
     for i in range(15):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
     # Leave the pose, then a fresh hold disarms exactly once.
     session.on_frames(frame(make_hand("point"), t=t))
     t += 0.1
     for i in range(15):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.STANDBY
 
@@ -94,11 +94,11 @@ def test_losing_controlling_hand_disarms_and_reacquire_does_not_auto_arm() -> No
         t += 0.1
     assert sink.moves() == []
     assert state_of(session) == SessionState.STANDBY
-    # A fresh sustained palm hold can arm again.
+    # A fresh sustained thumb-up hold can arm again.
     session.on_frames(frame(make_hand("point"), t=t))
     t += 0.1
     for i in range(12):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
 
@@ -111,8 +111,8 @@ def test_pause_closes_camera_blocks_arming_and_resume_returns_to_standby() -> No
     assert [e.kind for e in events] == ["paused", "camera_closed"]
     assert session.status().camera_open is False
     t = 3.0
-    for i in range(15):  # palm hold while paused must not arm
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+    for i in range(15):  # thumb-up hold while paused must not arm
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.PAUSED
     session.resume()
@@ -121,7 +121,7 @@ def test_pause_closes_camera_blocks_arming_and_resume_returns_to_standby() -> No
     session.on_frames(frame(make_hand("point"), t=t))
     t += 0.1
     for i in range(12):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
 
@@ -138,7 +138,7 @@ def test_camera_error_disarms_and_recovery_requires_fresh_arming() -> None:
     session.on_frames(frame(make_hand("point"), t=t))  # breaks the latch
     t += 0.1
     for i in range(12):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
 
@@ -147,7 +147,7 @@ def test_shutdown_releases_and_stops() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
     session.shutdown()
-    assert session.on_frames(frame(make_hand("open_palm"), t=5.0)) == []
+    assert session.on_frames(frame(make_hand("thumb_up"), t=5.0)) == []
     assert session.state is not SessionState.ARMED
 
 
@@ -159,12 +159,12 @@ def test_status_reports_state_camera_and_arming_progress() -> None:
     assert report.camera_open is True
     t = 0.0
     for i in range(6):  # 0.5 s into a 1 s hold
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     report = session.status(now=t)
     assert 0.0 < report.arming_progress < 1.0
     for i in range(8):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     report = session.status(now=t)
     assert report.state == SessionState.ARMED

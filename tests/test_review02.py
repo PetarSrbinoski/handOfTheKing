@@ -20,8 +20,8 @@ def test_pause_clears_stale_loss_deadline() -> None:
     session.pause()
     session.resume()
     t += 0.1
-    for _ in range(12):  # fresh 1.2 s palm hold must arm cleanly
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+    for _ in range(12):  # fresh 1.2 s thumb-up hold must arm cleanly
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
     session.on_frames(frame(make_hand("point"), t=t))  # transition rebase: no action
@@ -90,7 +90,7 @@ def test_suppression_clears_on_successful_action() -> None:
     assert session.status().last_suppressed_reason == "not armed"
     t = 0.1
     for _ in range(12):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     assert state_of(session) == SessionState.ARMED
     session.on_frames(frame(make_hand("point"), t=t))  # transition rebase: no action

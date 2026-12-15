@@ -83,10 +83,10 @@ def test_pause_resets_the_double_click_window() -> None:
     t += 0.1
     session.pause()
     session.resume()
-    session.on_frames(frame(make_hand("point"), t=t))  # breaks the palm latch
+    session.on_frames(frame(make_hand("point"), t=t))  # breaks the thumb-up latch
     t += 0.1
     for _ in range(15):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     session.on_frames(frame(make_hand("pinch"), t=t))
     assert sink.count("press") == 2
@@ -107,7 +107,7 @@ def test_tracking_loss_resets_the_double_click_window() -> None:
     session.on_frames(frame(make_hand("point"), t=t))  # re-shown, breaks the latch
     t += 0.1
     for _ in range(15):
-        session.on_frames(frame(make_hand("open_palm"), t=t))
+        session.on_frames(frame(make_hand("thumb_up"), t=t))
         t += 0.1
     session.on_frames(frame(make_hand("pinch"), t=t))
     assert sink.count("press") == 2
