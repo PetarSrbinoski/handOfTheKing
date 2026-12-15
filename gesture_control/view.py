@@ -36,7 +36,7 @@ class DebugView:
         self._canvas.grid(row=0, column=0, rowspan=6)
         self._labels: dict[str, ttk.Label] = {}
         for i, key in enumerate(
-            ("state", "camera", "tracking", "hand", "pose", "gesture", "mode", "action", "scroll", "suppressed")
+            ("state", "camera", "tracking", "hand", "pose", "gesture", "mode", "action", "key", "scroll", "suppressed")
         ):
             lbl = ttk.Label(root, text=f"{key}: -")
             lbl.grid(row=i, column=1, sticky="w")
@@ -107,9 +107,12 @@ class DebugView:
             ("gesture", report.last_gesture or "-"),  # pinch / double_click / right_click / swipe_* / center
             (
                 "mode",
-                {"scroll": "scroll", "four": "swipe"}.get(report.last_pose or "", "pointer"),
+                {"scroll": "scroll", "four": "swipe", "launcher": "shortcut", "dictate": "dictation"}.get(
+                    report.last_pose or "", "pointer"
+                ),
             ),
             ("action", report.last_action or "-"),
+            ("key", "caps held" if report.key_held else "released"),
             (
                 "scroll",
                 f"{report.last_scroll[0]:g},{report.last_scroll[1]:g}" if report.last_scroll else "-",

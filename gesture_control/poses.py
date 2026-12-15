@@ -126,6 +126,29 @@ def is_right_click_pose(lms: Landmarks) -> bool:
     )
 
 
+def is_dictation_pose(lms: Landmarks) -> bool:
+    """Thumb and pinky extended, index/middle/ring curled: the "call me" pose.
+
+    The thumb tip must sit above the knuckles: a plain pinky-up hand with the
+    thumb loose at palm level is the recentre pose, not dictation.
+    """
+    return (
+        thumb_extended(lms)
+        and lms[THUMB_TIP][1] < lms[MIDDLE_MCP][1]
+        and finger_extended(lms, 20, 18)
+        and all(
+            not finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name in ("index", "middle", "ring")
+        )
+    )
+
+
+def is_launcher_pose(lms: Landmarks) -> bool:
+    """Thumb and middle extended, index/ring/pinky curled: the Flow Launcher pose."""
+    return thumb_extended(lms) and finger_extended(lms, MIDDLE_TIP, 10) and all(
+        not finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name != "middle"
+    )
+
+
 def classify(lms: Landmarks) -> str:
     """Pose label for status/debug; precedence keeps ambiguous poses inert."""
     if is_four_pose(lms):  # before open_palm: the tucked thumb tells them apart
@@ -134,8 +157,12 @@ def classify(lms: Landmarks) -> str:
         return "open_palm"
     if is_right_click_pose(lms):  # before pinch/scroll: the thumb taps the middle finger
         return "right_click"
+    if is_launcher_pose(lms):  # before pinch: the index is curled away from the thumb
+        return "launcher"
     if is_pinch(lms):  # before fist: a pinch curls the index toward the thumb
         return "pinch"
+    if is_dictation_pose(lms):  # before pinky: the raised thumb tells "call me" from recentre
+        return "dictate"
     if is_pinky_up(lms):
         return "pinky"
     if is_thumb_up(lms):  # before fist: the raised thumb makes this the toggle, not an inert fist

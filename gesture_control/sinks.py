@@ -20,6 +20,8 @@ class InputSink(Protocol):
     def reset_scroll(self, *, vertical: bool = True, horizontal: bool = True) -> None: ...
     def center(self) -> None: ...  # warp the cursor to the screen center
     def shortcut(self, *keys: str) -> None: ...  # one key combo, e.g. win+tab
+    def key_down(self, key: str) -> None: ...  # press and HOLD a key (push-to-talk)
+    def key_up(self, key: str) -> None: ...  # release a held key
 
 
 class StepAccumulator:
@@ -73,6 +75,12 @@ class RecordingInputSink:
     def shortcut(self, *keys: str) -> None:
         self.ops.append(("shortcut", keys))
 
+    def key_down(self, key: str) -> None:
+        self.ops.append(("key_down", (key,)))
+
+    def key_up(self, key: str) -> None:
+        self.ops.append(("key_up", (key,)))
+
     def scroll(self, dy: float, dx: float) -> tuple[int, int]:
         steps = self._wheels.add(-dy, dx)
         if steps != (0, 0):
@@ -91,7 +99,8 @@ class RecordingInputSink:
 
 
 # Virtual-key codes for key combos; single letters fall back to their ASCII code.
-_VK = {"win": 0x5B, "ctrl": 0xA2, "tab": 0x09, "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27}
+_VK = {"win": 0x5B, "ctrl": 0xA2, "tab": 0x09, "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
+       "alt": 0x12, "space": 0x20, "caps": 0x14}
 
 
 class WindowsInputSink:
@@ -151,6 +160,14 @@ class WindowsInputSink:
             self._user32.keybd_event(code, 0, 0, 0)
         for code in reversed(codes):
             self._user32.keybd_event(code, 0, 2, 0)  # KEYEVENTF_KEYUP
+
+    def key_down(self, key: str) -> None:
+        code = _VK[key] if key in _VK else ord(key.upper())
+        self._user32.keybd_event(code, 0, 0, 0)
+
+    def key_up(self, key: str) -> None:
+        code = _VK[key] if key in _VK else ord(key.upper())
+        self._user32.keybd_event(code, 0, 2, 0)  # KEYEVENTF_KEYUP
 
     def scroll(self, dy: float, dx: float) -> tuple[float, float]:
         # Windows pynput multiplies by 120; eighth-detents are exactly 15 native units.

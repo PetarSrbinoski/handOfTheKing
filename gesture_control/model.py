@@ -51,4 +51,5 @@ class StatusReport:
     last_action: str | None = None
     last_suppressed_reason: str | None = None
     last_scroll: tuple[float, float] | None = None  # signed detents (y, x) actually sent
+    key_held: bool = False  # a push-to-talk key (Caps Lock) is currently down
     recent_events: list[Event] = field(default_factory=list)

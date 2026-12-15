@@ -26,6 +26,8 @@ class SessionConfig:
     pointer_deadzone: float = 0.005
     max_frame_jump: float = 0.25  # larger same-label jump = replacement hand
     swipe_threshold: float = 0.07  # wrist travel that commits a swipe; tune at desk
+    dictation_hold_s: float = 0.5  # "call me" must persist this long before push-to-talk
+    dictation_wobble_s: float = 0.25  # a brief pose flicker keeps the key held this long
 
 
 _SWIPE_POSES = ("four",)
@@ -58,10 +60,15 @@ class ControlSession:
         self._last_press_time: float | None = None  # double-click window anchor
         self._moved_since_press = False  # pointer motion between presses disqualifies
         self._right_engaged = False  # right-click fired; a repeat needs a fresh entry
+        self._launcher_engaged = False  # Alt+Space fired once per launcher entry
         self._swipe_anchor: tuple[float, float] | None = None  # wrist at swipe-pose entry
         self._swipe_done = False  # one committed command per pose entry
         self._pinch_held = False
         self._pinch_entry_blocked = False  # set after a gap: no press without fresh entry
+        self._dictating = False  # Caps Lock is down (Flow push-to-talk active)
+        self._dictate_since: float | None = None  # dictate-pose hold anchor
+        self._dictate_gap_since: float | None = None  # wobble grace anchor
+        self._dictate_blocked = False  # an interruption ended dictation: fresh hold needed
         self._lost_since: float | None = None
         self._tracking = "none"
         self._ctrl_pos: tuple[float, float] | None = None
@@ -97,6 +104,7 @@ class ControlSession:
         self._hold_wrist = None
         self._centered_pinky = False
         self._right_engaged = True  # resume must not re-fire a held right-click
+        self._launcher_engaged = True  # resume must not re-fire a held launcher pose
         self._swipe_anchor = None
         self._swipe_done = False
         self._last_press_time = None
@@ -164,7 +172,7 @@ class ControlSession:
         palm = poses.standby_hand(f.hands)
         if palm is None:
             if hand is not None and self._last_pose in (
-                "point", "pinch", "scroll", "fist", "pinky", "right_click", "four", "thumb_up"
+                "point", "pinch", "scroll", "fist", "pinky", "right_click", "four", "thumb_up", "launcher"
             ):
                 self._last_suppressed = "not armed"
             self._palm_since = None
@@ -221,6 +229,8 @@ class ControlSession:
             self._swipe_done = False
         if self._last_pose != "right_click":
             self._right_engaged = False
+        if self._last_pose != "launcher":
+            self._launcher_engaged = False
         if self._last_pose != "scroll" or self._pinch_held:
             self._stop_scroll()
         if hand is None or hand.handedness != self._controlling:
@@ -232,6 +242,7 @@ class ControlSession:
             self._hold_wrist = None
             self._pinch_entry_blocked = True  # a replacement hand must pinch afresh
             self._right_engaged = True  # reacquired hand must leave the pose to repeat
+            self._launcher_engaged = True  # reacquired hand must leave the pose to repeat
             self._swipe_anchor = None  # a lost hand cannot anchor or resume a swipe
             self._swipe_done = False
             if self._lost_since is None:
@@ -271,7 +282,7 @@ class ControlSession:
             self._pointer.rebase(hand, f.timestamp)  # first frame establishes baseline
             if self._last_pose == "point":
                 self._last_gesture = "recenter"  # pointer baseline reset, debug-visible
-        if self._last_pose in ("open_palm", "point", "scroll", "fist", "pinky", "right_click", "four", "thumb_up"):
+        if self._last_pose in ("open_palm", "point", "scroll", "fist", "pinky", "right_click", "four", "thumb_up", "launcher"):
             # A verified non-pinch pose opens fresh pinch entry again.
             self._pinch_entry_blocked = False
         if self._pinch_held and (
@@ -323,6 +334,47 @@ class ControlSession:
             return self._move_pointer(hand, f.timestamp, "drag")
         if self._last_pose == "right_click":
             return self._right_click()
+        if self._last_pose == "launcher":
+            if self._launcher_engaged:
+                return []  # a held pose fires once; an interruption needs a fresh entry
+            self._launcher_engaged = True
+            self._sink.shortcut("alt", "space")  # Flow Launcher; not running = keys go nowhere
+            self._last_gesture = "launcher"
+            self._last_action = "flow_launcher"
+            self._last_suppressed = None
+            return self._emit(Event(kind="action_sent", action="flow_launcher"))
+        if self._last_pose == "dictate":
+            self._dictate_gap_since = None  # the pose returned within the wobble window
+            if self._dictate_blocked:
+                self._last_suppressed = "dictation blocked"  # an interruption needs a fresh hold
+                return []
+            if self._dictating:
+                return []  # a held pose does not repeat the key-down
+            if self._dictate_since is None:
+                self._dictate_since = f.timestamp
+                return []
+            if f.timestamp - self._dictate_since < self._cfg.dictation_hold_s:
+                return []
+            self._dictating = True
+            self._dictate_since = None
+            self._sink.key_down("caps")  # Flow push-to-talk; recognition is Flow's cue
+            self._last_gesture = "dictation"
+            self._last_action = "dictate_start"
+            self._last_suppressed = None
+            return self._emit(Event(kind="action_sent", action="dictate"))
+        self._dictate_since = None  # any other pose breaks the hold anchor
+        self._dictate_blocked = False  # leaving the pose re-enables a fresh dictation hold
+        if self._dictating:
+            if self._dictate_gap_since is None:
+                self._dictate_gap_since = f.timestamp
+            if f.timestamp - self._dictate_gap_since < self._cfg.dictation_wobble_s:
+                return []  # brief pose-recognition wobble: the key stays held
+            self._dictating = False
+            self._dictate_gap_since = None
+            self._sink.key_up("caps")
+            self._last_action = "dictate_end"
+            self._last_suppressed = None
+            return self._emit(Event(kind="action_sent", action="dictate_end"))
         if self._last_pose == "scroll":
             return self._scroll(hand, f.timestamp)
         if self._last_pose == "point":
@@ -427,6 +479,13 @@ class ControlSession:
             self._pinch_held = False
             self._sink.release()
             self._last_action = "release"
+        if self._dictating:
+            self._dictating = False
+            self._dictate_since = None
+            self._dictate_gap_since = None
+            self._dictate_blocked = True  # an interruption needs a fresh hold, not a resume
+            self._sink.key_up("caps")
+            self._last_action = "dictate_end"
 
     def _disarm(self, reason: str) -> None:
         controlling = self._controlling
@@ -447,6 +506,7 @@ class ControlSession:
         self._ctrl_pos = None
         self._centered_pinky = False
         self._right_engaged = True
+        self._launcher_engaged = True
         self._swipe_anchor = None
         self._swipe_done = False
         self._last_press_time = None
@@ -473,5 +533,6 @@ class ControlSession:
             last_action=self._last_action,
             last_suppressed_reason=self._last_suppressed,
             last_scroll=self._last_scroll,
+            key_held=self._dictating,
             recent_events=list(self._recent),
         )

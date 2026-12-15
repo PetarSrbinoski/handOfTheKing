@@ -23,6 +23,7 @@
 | 10 | Switch virtual desktops | Use the same four-finger pose and swipe left or right for the previous or next virtual desktop. |
 | 11 | ~~Switch apps~~ (dropped 2026-12-17, ticket 08 scope cut) | Hold up three fingers (index, middle, and ring), thumb tucked. Swipe left or up for the previous app; swipe right or down for the next app. |
 | 12 | ~~Minimize, maximize, restore, or snap~~ (dropped 2026-12-17, user cut window commands) | Make an L with thumb and index. Swipe down to minimize (on a maximized window the same Win+Down restores natively), up to maximize, or left/right to snap to that side. |
+| 14 | Open Flow Launcher | Hold out the thumb and middle finger (index, ring, and pinky curled). Fires Alt+Space once per pose entry; leaving and re-entering fires again. Distinct from pinch (thumb+index tips) and right-click (thumb on middle, index out). |
 
 ## Wispr Flow dictation
 
