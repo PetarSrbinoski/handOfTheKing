@@ -1,4 +1,4 @@
-"""Ticket 11: "call me" pose drives Wispr Flow push-to-talk via held Caps Lock.
+"""Ticket 11: rock-and-roll pose (index+pinky) drives Wispr Flow push-to-talk via held Caps Lock.
 
 Seam: ControlSession.on_frames (synthetic frames in) and the InputSink the
 session drives (effects out), per the spec's single test boundary. Flow itself

@@ -1,4 +1,4 @@
-"""Ticket 16: thumb+middle pose opens Flow Launcher (Alt+Space, once per entry).
+"""Ticket 16: three-fingers-up pose opens Flow Launcher (Alt+Space, once per entry).
 
 Seam: ControlSession.on_frames (synthetic frames in) and the InputSink the
 session drives (effects out), per the spec's single test boundary.

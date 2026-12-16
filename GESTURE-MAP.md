@@ -23,13 +23,13 @@
 | 10 | Switch virtual desktops | Use the same four-finger pose and swipe left or right for the previous or next virtual desktop. |
 | 11 | ~~Switch apps~~ (dropped 2026-12-17, ticket 08 scope cut) | Hold up three fingers (index, middle, and ring), thumb tucked. Swipe left or up for the previous app; swipe right or down for the next app. |
 | 12 | ~~Minimize, maximize, restore, or snap~~ (dropped 2026-12-17, user cut window commands) | Make an L with thumb and index. Swipe down to minimize (on a maximized window the same Win+Down restores natively), up to maximize, or left/right to snap to that side. |
-| 14 | Open Flow Launcher | Hold out the thumb and middle finger (index, ring, and pinky curled). Fires Alt+Space once per pose entry; leaving and re-entering fires again. Distinct from pinch (thumb+index tips) and right-click (thumb on middle, index out). |
+| 14 | Open Flow Launcher | Hold three fingers up (index, middle, ring extended; pinky curled, thumb tucked). Fires Alt+Space once per pose entry; leaving and re-entering fires again. Distinct from pinch (thumb+index tips), right-click (thumb on middle, index out), and four (pinky also up). |
 
 ## Wispr Flow dictation
 
 | # | Desktop Action | Hand Gesture |
 | --- | --- | --- |
-| 13 | Push-to-talk with Wispr Flow | Focus a text field and hold a “call me” sign (thumb and pinky out, other fingers curled) for about half a second. Speak after Flow’s listening cue and keep holding the pose. Relax your hand to finish and insert without submitting. The app presses Caps Lock on recognition and releases it when the pose ends. |
+| 13 | Push-to-talk with Wispr Flow | Focus a text field and hold the rock-and-roll sign (index and pinky up, middle/ring/thumb curled) for about half a second. Speak after Flow’s listening cue and keep holding the pose; changing pose stops listening and inserts what it heard. The app presses Caps Lock on recognition and releases it when the pose ends. |
 
 ## Transition rules and first checks
 
