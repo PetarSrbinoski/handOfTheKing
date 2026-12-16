@@ -33,8 +33,8 @@ def make_hand(pose: str, handedness: str | None = "Right") -> Hand:
     together, other fingers curled), pinky (pinky only), right_click (index
     extended, thumb taps the middle tip), four (four fingers extended, thumb
     tucked), thumb_up (curled fist, thumb raised above the knuckles), launcher
-    (index+middle+ring up, pinky curled), and dictate (rock-and-roll sign:
-    index+pinky up, middle/ring curled).
+    (index+middle+ring up, pinky curled), and dictate (middle+ring+pinky up,
+    index tucked).
     """
     fingers_index: list[tuple[float, float]] | None = None
     custom: dict[str, list[tuple[float, float]]] = {}
@@ -71,8 +71,9 @@ def make_hand(pose: str, handedness: str | None = "Right") -> Hand:
         fingers = {"index": True, "middle": True, "ring": True, "pinky": False}
         thumb = [(0.44, 0.82), (0.42, 0.78), (0.40, 0.75), (0.41, 0.77)]
     elif pose == "dictate":
-        # Rock-and-roll sign: index and pinky up, middle/ring curled, thumb tucked.
-        fingers = {"index": True, "middle": False, "ring": False, "pinky": True}
+        # Dictation toggle: middle, ring and pinky up; index and thumb tucked.
+        # Thumb tip stays clear of the curled index tip: not a pinch.
+        fingers = {"index": False, "middle": True, "ring": True, "pinky": True}
         thumb = [(0.44, 0.82), (0.41, 0.79), (0.38, 0.76), (0.35, 0.73)]
     elif pose == "pinch":
         fingers = {"index": False, "middle": False, "ring": False, "pinky": False}

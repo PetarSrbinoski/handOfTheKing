@@ -1,9 +1,9 @@
-"""Ticket 11: rock-and-roll pose (index+pinky) drives Wispr Flow push-to-talk via held Caps Lock.
+"""Ticket 11: middle+ring+pinky toggle pose drives Wispr Flow via Caps Lock.
 
 Seam: ControlSession.on_frames (synthetic frames in) and the InputSink the
 session drives (effects out), per the spec's single test boundary. Flow itself
-is out of scope: the session must send exactly one key-down per valid hold and
-one key-up when dictation ends.
+is out of scope: the session must send exactly one key-down per toggle entry
+that starts dictation and one key-up per entry that ends it.
 """
 
 from __future__ import annotations
@@ -34,40 +34,44 @@ def test_dictation_pose_classifies_as_dictate_not_pinky() -> None:
     assert classify(make_hand("pinky").landmarks) == "pinky"  # the recentre pose survives
 
 
-def test_hold_sends_one_caps_key_down_and_relax_sends_one_key_up() -> None:
+def test_toggle_starts_then_a_second_entry_stops_dictation() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
-    t = feed(session, "dictate", 0.8, 0.0)  # past the ~0.5 s recognition hold
+    t = feed(session, "dictate", 0.8, 0.0)  # entry hold starts dictation
     assert count(sink, "key_down") == 1
     assert session.status().key_held is True
-    t = feed(session, "point", 0.4, t)  # relax past the wobble window
+    t = feed(session, "point", 0.4, t)  # changing pose does NOT stop it
+    assert count(sink, "key_up") == 0
+    assert session.status().key_held is True
+    t = feed(session, "dictate", 0.8, t)  # second entry stops and inserts
     assert count(sink, "key_up") == 1
+    assert count(sink, "key_down") == 1  # the stop is a key-up, not another key-down
     assert session.status().key_held is False
+    t = feed(session, "point", 0.2, t)  # pose must leave before the next toggle
+    t = feed(session, "dictate", 0.8, t)  # third entry starts again
+    assert count(sink, "key_down") == 2
 
 
-def test_held_pose_does_not_repeat_key_down() -> None:
+def test_held_pose_does_not_repeat() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
     feed(session, "dictate", 2.0, 0.0)
     assert count(sink, "key_down") == 1
+    assert count(sink, "key_up") == 0
 
 
-def test_brief_pose_wobble_keeps_the_key_held() -> None:
+def test_brief_pose_wobble_during_entry_still_starts_dictation() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
-    t = feed(session, "dictate", 0.6, 0.0)  # key down at ~0.5 s
-    assert count(sink, "key_down") == 1
-    # One 0.1 s flicker to another pose: recognition wobble, not a release.
-    session.on_frames(frame(make_hand("fist"), t=t))
+    t = feed(session, "dictate", 0.3, 0.0)  # hold anchor set, not fired yet
+    session.on_frames(frame(make_hand("fist"), t=t))  # one 0.1 s flicker
     t += 0.1
-    t = feed(session, "dictate", 0.3, t)
-    assert count(sink, "key_up") == 0  # still dictating through the wobble
-    assert session.status().key_held is True
-    feed(session, "point", 0.4, t)  # past the wobble window: the real release
-    assert count(sink, "key_up") == 1  # ends it once
+    t = feed(session, "dictate", 0.3, t)  # back inside the wobble window
+    assert count(sink, "key_down") == 1  # the flicker did not reset the entry hold
+    assert count(sink, "key_up") == 0
 
 
-def test_interruption_releases_key_and_requires_a_fresh_hold() -> None:
+def test_interruption_releases_key_and_requires_a_fresh_entry() -> None:
     sink = RecordingInputSink()
     session = armed_session(sink)
     hand = make_hand("dictate")
@@ -85,7 +89,7 @@ def test_interruption_releases_key_and_requires_a_fresh_hold() -> None:
     assert count(sink, "key_down") == 1  # no delayed key-down
     t = feed(session, "point", 0.3, t)
     t = feed(session, "dictate", 0.8, t)
-    assert count(sink, "key_down") == 2  # a fresh hold dictates again
+    assert count(sink, "key_down") == 2  # a fresh entry dictates again
 
 
 def test_pause_shutdown_camera_error_and_disarm_all_release_the_key() -> None:

@@ -27,7 +27,7 @@ class SessionConfig:
     max_frame_jump: float = 0.25  # larger same-label jump = replacement hand
     swipe_threshold: float = 0.07  # wrist travel that commits a swipe; tune at desk
     dictation_hold_s: float = 0.5  # "call me" must persist this long before push-to-talk
-    dictation_wobble_s: float = 0.25  # a brief pose flicker keeps the key held this long
+    dictation_wobble_s: float = 0.25  # a brief pose flicker keeps the entry hold this long
 
 
 _SWIPE_POSES = ("four",)
@@ -35,7 +35,7 @@ _SWIPE_POSES = ("four",)
 _SWIPES: dict[str, dict[str, tuple[str, tuple[str, ...]]]] = {
     "four": {
         "up": ("task_view", ("win", "tab")),
-        "down": ("show_desktop", ("win", "d")),
+        "down": ("task_view", ("win", "tab")),  # Show Desktop cut 2026-12-17: down opens the window switcher
         "left": ("prev_desktop", ("win", "ctrl", "left")),
         "right": ("next_desktop", ("win", "ctrl", "right")),
     },
@@ -67,8 +67,9 @@ class ControlSession:
         self._pinch_entry_blocked = False  # set after a gap: no press without fresh entry
         self._dictating = False  # Caps Lock is down (Flow push-to-talk active)
         self._dictate_since: float | None = None  # dictate-pose hold anchor
-        self._dictate_gap_since: float | None = None  # wobble grace anchor
-        self._dictate_blocked = False  # an interruption ended dictation: fresh hold needed
+        self._dictate_gap_since: float | None = None  # wobble grace anchor for the entry hold
+        self._dictate_blocked = False  # an interruption ended dictation: fresh entry needed
+        self._dictate_off_guard = False  # toggled off: the pose must leave before the next toggle
         self._lost_since: float | None = None
         self._tracking = "none"
         self._ctrl_pos: tuple[float, float] | None = None
@@ -344,37 +345,41 @@ class ControlSession:
             self._last_suppressed = None
             return self._emit(Event(kind="action_sent", action="flow_launcher"))
         if self._last_pose == "dictate":
-            self._dictate_gap_since = None  # the pose returned within the wobble window
+            self._dictate_gap_since = None  # the pose is present: no wobble grace to track
             if self._dictate_blocked:
-                self._last_suppressed = "dictation blocked"  # an interruption needs a fresh hold
+                self._last_suppressed = "dictation blocked"  # an interruption needs a fresh entry
                 return []
-            if self._dictating:
-                return []  # a held pose does not repeat the key-down
             if self._dictate_since is None:
                 self._dictate_since = f.timestamp
                 return []
+            if self._dictate_off_guard:
+                return []  # toggled off: the pose must leave before the next toggle
             if f.timestamp - self._dictate_since < self._cfg.dictation_hold_s:
                 return []
-            self._dictating = True
             self._dictate_since = None
+            if self._dictating:
+                self._dictating = False
+                self._dictate_off_guard = True
+                self._sink.key_up("caps")
+                self._last_action = "dictate_end"
+                self._last_suppressed = None
+                return self._emit(Event(kind="action_sent", action="dictate_end"))
+            self._dictating = True
+            self._dictate_off_guard = True  # the pose must leave before the next toggle
             self._sink.key_down("caps")  # Flow push-to-talk; recognition is Flow's cue
             self._last_gesture = "dictation"
             self._last_action = "dictate_start"
             self._last_suppressed = None
             return self._emit(Event(kind="action_sent", action="dictate"))
-        self._dictate_since = None  # any other pose breaks the hold anchor
-        self._dictate_blocked = False  # leaving the pose re-enables a fresh dictation hold
-        if self._dictating:
+        self._dictate_off_guard = False
+        self._dictate_blocked = False  # leaving the pose re-enables a fresh dictation toggle
+        if not self._dictating and self._dictate_since is not None:
+            # entry-hold wobble grace: a brief flicker keeps the hold anchor alive
             if self._dictate_gap_since is None:
                 self._dictate_gap_since = f.timestamp
-            if f.timestamp - self._dictate_gap_since < self._cfg.dictation_wobble_s:
-                return []  # brief pose-recognition wobble: the key stays held
-            self._dictating = False
-            self._dictate_gap_since = None
-            self._sink.key_up("caps")
-            self._last_action = "dictate_end"
-            self._last_suppressed = None
-            return self._emit(Event(kind="action_sent", action="dictate_end"))
+            if f.timestamp - self._dictate_gap_since >= self._cfg.dictation_wobble_s:
+                self._dictate_since = None
+                self._dictate_gap_since = None
         if self._last_pose == "scroll":
             return self._scroll(hand, f.timestamp)
         if self._last_pose == "point":
@@ -483,7 +488,8 @@ class ControlSession:
             self._dictating = False
             self._dictate_since = None
             self._dictate_gap_since = None
-            self._dictate_blocked = True  # an interruption needs a fresh hold, not a resume
+            self._dictate_off_guard = False
+            self._dictate_blocked = True  # an interruption needs a fresh entry, not a resume
             self._sink.key_up("caps")
             self._last_action = "dictate_end"
 

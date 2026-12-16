@@ -127,18 +127,14 @@ def is_right_click_pose(lms: Landmarks) -> bool:
 
 
 def is_dictation_pose(lms: Landmarks) -> bool:
-    """Index and pinky extended, middle/ring curled: the rock-and-roll sign.
+    """Middle, ring and pinky extended, index and thumb tucked: the dictation toggle.
 
-    Held for dictation; any pose change ends it. The raised index keeps it
-    clear of the pinky recentre pose, which curls the index away.
+    Pose entry starts dictation, a second entry stops it. The tucked index keeps
+    it clear of the launcher (index up, pinky down) and the four-finger pose.
     """
-    return (
-        finger_extended(lms, INDEX_TIP, INDEX_PIP)
-        and finger_extended(lms, 20, 18)
-        and all(
-            not finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name in ("middle", "ring")
-        )
-    )
+    return all(
+        finger_extended(lms, t, p) for name, (t, p) in _FINGERS.items() if name in ("middle", "ring", "pinky")
+    ) and not finger_extended(lms, INDEX_TIP, INDEX_PIP)
 
 
 def is_launcher_pose(lms: Landmarks) -> bool:
@@ -158,10 +154,10 @@ def classify(lms: Landmarks) -> str:
         return "right_click"
     if is_launcher_pose(lms):  # before pinch: three fingers up, the thumb stays tucked away
         return "launcher"
+    if is_dictation_pose(lms):  # before pinch: a real dictation hand may rest its thumb near the curled index
+        return "dictate"
     if is_pinch(lms):  # before fist: a pinch curls the index toward the thumb
         return "pinch"
-    if is_dictation_pose(lms):  # before pinky: the raised index tells rock sign from recentre
-        return "dictate"
     if is_pinky_up(lms):
         return "pinky"
     if is_thumb_up(lms):  # before fist: the raised thumb makes this the toggle, not an inert fist

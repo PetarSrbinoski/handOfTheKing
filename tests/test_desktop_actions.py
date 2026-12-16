@@ -22,7 +22,7 @@ def _shortcuts(sink: RecordingInputSink) -> list[tuple[str, ...]]:
 
 # Up/down swipe combos per pose, so the pose-generic tests below cover both.
 _UP_DOWN: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "four": (("win", "tab"), ("win", "d")),
+    "four": (("win", "tab"), ("win", "tab")),  # down also opens Task View; Show Desktop was cut
 }
 
 
@@ -48,10 +48,10 @@ def test_four_swipe_up_opens_task_view() -> None:
     assert status.last_suppressed_reason is None
 
 
-def test_four_swipe_down_shows_the_desktop() -> None:
+def test_four_swipe_down_also_opens_task_view() -> None:
     sink, session = _arm_and_swipe("four", 0.0, 0.12)
-    assert _shortcuts(sink) == [("win", "d")]
-    assert session.status().last_action == "show_desktop"
+    assert _shortcuts(sink) == [("win", "tab")]
+    assert session.status().last_action == "task_view"
 
 
 def test_four_swipe_sides_switch_virtual_desktops() -> None:
