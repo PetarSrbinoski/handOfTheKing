@@ -110,6 +110,31 @@ def test_pause_shutdown_camera_error_and_disarm_all_release_the_key() -> None:
         assert session.status().key_held is False, interrupt
 
 
+def test_other_poses_are_inert_between_the_toggles() -> None:
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    t = feed(session, "dictate", 0.8, 0.0)  # dictation started
+    assert count(sink, "key_down") == 1
+    mark = len(sink.ops)
+    t = feed(session, "pinch", 0.6, t)  # no press
+    t = feed(session, "point", 0.6, t)  # no pointer motion
+    t = feed(session, "scroll", 0.4, t)  # no scroll
+    assert sink.ops[mark:] == []  # every in-between pose is suppressed
+    assert session.status().last_suppressed_reason == "dictation active"
+    t = feed(session, "dictate", 0.8, t)  # the toggle still stops afterwards
+    assert count(sink, "key_up") == 1
+
+
+def test_disarm_still_releases_the_key_during_dictation() -> None:
+    sink = RecordingInputSink()
+    session = armed_session(sink)
+    t = feed(session, "dictate", 0.6, 0.0)
+    assert count(sink, "key_down") == 1
+    t = feed(session, "thumb_up", 1.2, t)  # the lockout must not block disarm
+    assert count(sink, "key_up") == 1
+    assert session.status().key_held is False
+
+
 def test_dictation_pose_does_not_press_keys_while_standby() -> None:
     sink = RecordingInputSink()
     session = ControlSession(sink)

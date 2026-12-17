@@ -297,6 +297,21 @@ class ControlSession:
             self._last_suppressed = None
             return self._emit(Event(kind="action_sent", action="release"))
         pose = self._last_pose
+        if pose != "dictate":
+            self._dictate_off_guard = False
+            self._dictate_blocked = False  # leaving the pose re-enables a fresh dictation toggle
+            if not self._dictating and self._dictate_since is not None:
+                # entry-hold wobble grace: a brief flicker keeps the hold anchor alive
+                if self._dictate_gap_since is None:
+                    self._dictate_gap_since = f.timestamp
+                if f.timestamp - self._dictate_gap_since >= self._cfg.dictation_wobble_s:
+                    self._dictate_since = None
+                    self._dictate_gap_since = None
+        if self._dictating and pose not in ("dictate", "thumb_up"):
+            # Lockout: between the toggles, no other pose may click, drag, scroll,
+            # swipe, or move the pointer. Only thumb_up (disarm) still acts.
+            self._last_suppressed = "dictation active"
+            return []
         if hand is not None and pose == "four":
             return self._swipe(hand, pose)
         if self._last_pose == "thumb_up":
@@ -371,15 +386,6 @@ class ControlSession:
             self._last_action = "dictate_start"
             self._last_suppressed = None
             return self._emit(Event(kind="action_sent", action="dictate"))
-        self._dictate_off_guard = False
-        self._dictate_blocked = False  # leaving the pose re-enables a fresh dictation toggle
-        if not self._dictating and self._dictate_since is not None:
-            # entry-hold wobble grace: a brief flicker keeps the hold anchor alive
-            if self._dictate_gap_since is None:
-                self._dictate_gap_since = f.timestamp
-            if f.timestamp - self._dictate_gap_since >= self._cfg.dictation_wobble_s:
-                self._dictate_since = None
-                self._dictate_gap_since = None
         if self._last_pose == "scroll":
             return self._scroll(hand, f.timestamp)
         if self._last_pose == "point":

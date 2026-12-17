@@ -19,7 +19,7 @@
 
 | # | Desktop Action | Hand Gesture |
 | --- | --- | --- |
-| 9 | Task View or Show Desktop | Hold up four fingers, thumb tucked. Swipe up for Task View or down to show the desktop. |
+| 9 | Task View | Hold up four fingers, thumb tucked. Swipe up or down for Task View (Win+Tab, the window switcher). Show Desktop was removed 2026-12-17. |
 | 10 | Switch virtual desktops | Use the same four-finger pose and swipe left or right for the previous or next virtual desktop. |
 | 11 | ~~Switch apps~~ (dropped 2026-12-17, ticket 08 scope cut) | Hold up three fingers (index, middle, and ring), thumb tucked. Swipe left or up for the previous app; swipe right or down for the next app. |
 | 12 | ~~Minimize, maximize, restore, or snap~~ (dropped 2026-12-17, user cut window commands) | Make an L with thumb and index. Swipe down to minimize (on a maximized window the same Win+Down restores natively), up to maximize, or left/right to snap to that side. |
@@ -29,7 +29,7 @@
 
 | # | Desktop Action | Hand Gesture |
 | --- | --- | --- |
-| 13 | Push-to-talk with Wispr Flow | Focus a text field and hold the rock-and-roll sign (index and pinky up, middle/ring/thumb curled) for about half a second. Speak after Flow’s listening cue and keep holding the pose; changing pose stops listening and inserts what it heard. The app presses Caps Lock on recognition and releases it when the pose ends. |
+| 13 | Toggle dictation with Wispr Flow | Focus a text field and flash the pose — middle, ring and pinky up, index and thumb tucked — holding it about half a second: dictation starts. Leave the pose, then flash it again to stop; Flow inserts what it heard. The app presses Caps Lock on start and releases it on stop; an interruption (pause, disarm, tracking loss, camera error) also releases it. |
 
 ## Transition rules and first checks
 
