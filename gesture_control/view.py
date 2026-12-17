@@ -130,7 +130,9 @@ class DebugView:
             from PIL import Image, ImageTk  # noqa: PLC0415
         except ImportError:
             return None
-        img = Image.fromarray(bgr[:, :, ::-1]).resize((640, 480))
+        img = Image.fromarray(bgr[:, :, ::-1])
+        if img.size != (640, 480):  # skip the per-frame resize when capture already fits
+            img = img.resize((640, 480))
         return ImageTk.PhotoImage(img)
 
     def run_forever(self) -> None:

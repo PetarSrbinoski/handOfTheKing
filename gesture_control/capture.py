@@ -25,6 +25,12 @@ class HandTracker:
         cap = cv2.VideoCapture(camera_index)
         if not cap.isOpened():
             raise CameraUnavailable(f"camera {camera_index} not available")
+        # 640x480@30 is all the landmark models need; high-res capture only
+        # costs decode and color-convert time per frame (measured ~2x the
+        # frame budget on 720p webcams).
+        cap.set(self._cv2.CAP_PROP_FRAME_WIDTH, 640)
+        cap.set(self._cv2.CAP_PROP_FRAME_HEIGHT, 480)
+        cap.set(self._cv2.CAP_PROP_FPS, 30)
         self._cap = cap
         self._hands = mp.solutions.hands.Hands(
             static_image_mode=False, max_num_hands=max_hands, model_complexity=1
