@@ -29,7 +29,7 @@
 
 | # | Desktop Action | Hand Gesture |
 | --- | --- | --- |
-| 13 | Toggle dictation with Wispr Flow | Focus a text field and flash the pose — middle, ring and pinky up, index and thumb tucked — holding it about half a second: dictation starts. Leave the pose, then flash it again to stop; Flow inserts what it heard. The app presses Caps Lock on start and releases it on stop; an interruption (pause, disarm, tracking loss, camera error) also releases it. |
+| 13 | Toggle dictation with Wispr Flow | Focus a text field and flash the pose — middle, ring and pinky up, index and thumb tucked — holding it about half a second: dictation starts. Leave the pose, then flash it again to stop; Flow inserts what it heard. The app presses Caps Lock on start and releases it on stop; an interruption (pause, disarm, tracking loss, camera error) also releases it. Between the two toggles every other pose is inert — no clicks, drags, scrolls, swipes, or pointer motion — so the hand cannot accidentally act mid-dictation; thumb-up (disarm) still works. |
 
 ## Transition rules and first checks
 
