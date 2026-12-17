@@ -23,5 +23,3 @@ python -m gesture_control.app
 ```
 
 Note: the dictation and search launcher actions shown in the demo need Wispr Flow and Flow Launcher installed on the PC.
-
-**Demo:** [demo.mp4](./demo.mp4)
